@@ -1,6 +1,7 @@
 package br.com.jean.meuponto
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
@@ -156,8 +157,14 @@ import br.com.jean.meuponto.domain.receiptReviewHint
 import br.com.jean.meuponto.domain.receiptTimeLabel
 import br.com.jean.meuponto.domain.suggestedNextPunch
 import br.com.jean.meuponto.domain.calculateTodayShiftStatus
+import br.com.jean.meuponto.domain.buildRecentHistory
+import br.com.jean.meuponto.ui.CompactMonthCalendar
 import br.com.jean.meuponto.ui.Coral
+import br.com.jean.meuponto.ui.HistorySheet
+import br.com.jean.meuponto.ui.RecentHistoryCard
 import br.com.jean.meuponto.ui.TodayCard
+import br.com.jean.meuponto.ui.availableCalendarMonths
+import br.com.jean.meuponto.ui.initialCompactMonth
 import br.com.jean.meuponto.ui.DaySection
 import br.com.jean.meuponto.ui.DeleteReceiptDialog
 import br.com.jean.meuponto.ui.FILTER_ALL
@@ -190,6 +197,7 @@ import br.com.jean.meuponto.ui.formatDateInput
 import br.com.jean.meuponto.ui.formatTimeInput
 import br.com.jean.meuponto.ui.groupModes
 import br.com.jean.meuponto.ui.groupReceipts
+import br.com.jean.meuponto.ui.isCompleteWorkDate
 import br.com.jean.meuponto.ui.isValidWorkDate
 import br.com.jean.meuponto.ui.maskedFieldValue
 import br.com.jean.meuponto.updater.AboutSheet
@@ -206,6 +214,7 @@ import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Date
@@ -413,6 +422,39 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     val monthSections = remember(visibleReceipts, visibleDayStats, visibleJourneys) {
         buildMonthSections(visibleReceipts, visibleDayStats, visibleJourneys)
     }
+    var showHistorySheet by rememberSaveable { mutableStateOf(false) }
+    var historySubtitle by rememberSaveable { mutableStateOf<String?>(null) }
+    val allJourneys = remember(allReceipts) {
+        WorkStatsCalculator.journeys(allReceipts)
+    }
+    val recentHistory = remember(allReceipts, allDayStats, allJourneys) {
+        buildRecentHistory(allReceipts, allDayStats, allJourneys)
+    }
+    val reduceMotion = remember { !ValueAnimator.areAnimatorsEnabled() }
+    var homeCalendarMonthKey by rememberSaveable(periodStats.periodStart, periodStats.periodEnd) {
+        mutableStateOf(initialCompactMonth(periodStats.periodStart, periodStats.periodEnd, LocalDate.now()).toString())
+    }
+    val homeCalendarMonth = YearMonth.parse(homeCalendarMonthKey)
+    val homeCalendarMonths = remember(periodStats.periodStart, periodStats.periodEnd, allDayStats) {
+        availableCalendarMonths(periodStats.periodStart, periodStats.periodEnd, allDayStats.keys)
+    }
+    fun openHistoryForDay(date: String) {
+        val focus = focusDayInMonthView(date, allReceipts)
+        query = ""
+        selectedFilter = FILTER_ALL
+        selectedGroupMode = GROUP_MODE_MONTH
+        expandedMonths = focus.expandedMonths
+        collapsedDays = focus.collapsedDays
+        historySubtitle = "Dia $date"
+        showHistorySheet = true
+    }
+    fun openFullHistory(filter: String = FILTER_ALL, subtitle: String? = null) {
+        query = ""
+        selectedFilter = filter
+        selectedGroupMode = GROUP_MODE_MONTH
+        historySubtitle = subtitle
+        showHistorySheet = true
+    }
     // Ações da lista compartilhadas pelos cartões de comprovante e de jornada (mesmos callbacks do modo
     // "Dia", "Semana" e "Lista"). Agrupadas para o JourneyCard não receber um a um.
     fun showMessage(message: String) {
@@ -617,25 +659,13 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(bottom = 88.dp)
+                    .padding(bottom = 16.dp)
             )
-        },
-        floatingActionButton = {
-            if (allReceipts.isNotEmpty()) {
-                QuickPunchFabBar(
-                    suggestedPunch = suggestedPunch,
-                    onCameraPunch = ::startScanner,
-                    onOpenOptions = {
-                        pendingPunch = suggestedPunch
-                        showAddSheet = true
-                    }
-                )
-            }
         }
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding).statusBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 112.dp),
+            contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item { Header(isDarkTheme = isDarkTheme, onThemeClick = onToggleTheme, onBackupClick = { showBackupSheet = true }, onAboutClick = { showAboutSheet = true }) }
@@ -653,10 +683,15 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
             item(key = "today-card") {
                 TodayCard(
                     status = todayStatus,
-                    onRegisterPunch = ::startScanner
+                    hasHistory = allReceipts.isNotEmpty(),
+                    onRegisterPunch = ::startScanner,
+                    onOpenOptions = {
+                        pendingPunch = suggestedPunch
+                        showAddSheet = true
+                    }
                 )
             }
-            item {
+            item(key = "summary-card") {
                 SummaryCard(
                     total = allReceipts.size,
                     stats = periodStats,
@@ -666,6 +701,65 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                     onInsights = { showInsights = true }
                 )
             }
+            if (allReceipts.isEmpty()) {
+                item(key = "home-empty") {
+                    EmptyState(
+                        onRegisterEntry = { startScanner(PunchChoice.ENTRY) },
+                        onRegisterExit = { startScanner(PunchChoice.EXIT) },
+                        onOpenGallery = { pendingPunch = null; showAddSheet = true },
+                        isSearch = false
+                    )
+                }
+            } else {
+                item(key = "recent-history") {
+                    RecentHistoryCard(
+                        summary = recentHistory,
+                        onSelectDay = ::openHistoryForDay,
+                        onOpenPending = {
+                            openFullHistory(
+                                filter = "review",
+                                subtitle = "Comprovantes pendentes de revisão"
+                            )
+                        },
+                        onOpenAll = { openFullHistory() }
+                    )
+                }
+                item(key = "home-calendar") {
+                    CompactMonthCalendar(
+                        month = homeCalendarMonth,
+                        months = homeCalendarMonths,
+                        stats = periodStats,
+                        allDays = allDayStats,
+                        expectedDailyMinutes = payrollSettings.expectedDailyMinutes,
+                        periodStart = periodStats.periodStart,
+                        periodEnd = periodStats.periodEnd,
+                        reduceMotion = reduceMotion,
+                        onSelectDay = ::openHistoryForDay,
+                        onMonthChange = { homeCalendarMonthKey = it.toString() }
+                    )
+                }
+            }
+            item {
+                TrustFooter(
+                    versionName = currentVersion,
+                    updaterEnabled = updaterEnabled,
+                    isChecking = updateState.isChecking,
+                    checkMessage = updateCheckMessage,
+                    onCheckUpdate = { checkUpdatesManually() }
+                )
+            }
+        }
+    }
+
+    if (showHistorySheet) {
+        HistorySheet(
+            subtitle = historySubtitle,
+            onDismiss = {
+                showHistorySheet = false
+                isSelectionMode = false
+                selectedReceiptIds = emptySet()
+            }
+        ) {
             item { SearchField(query = query, onQueryChange = { query = it }) }
             item {
                 OrganizeBar(
@@ -701,10 +795,20 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
             if (visibleReceipts.isEmpty()) {
                 item {
                     EmptyState(
-                        onRegisterEntry = { startScanner(PunchChoice.ENTRY) },
-                        onRegisterExit = { startScanner(PunchChoice.EXIT) },
-                        onOpenGallery = { pendingPunch = null; showAddSheet = true },
-                        isSearch = query.isNotBlank()
+                        onRegisterEntry = {
+                            showHistorySheet = false
+                            startScanner(PunchChoice.ENTRY)
+                        },
+                        onRegisterExit = {
+                            showHistorySheet = false
+                            startScanner(PunchChoice.EXIT)
+                        },
+                        onOpenGallery = {
+                            showHistorySheet = false
+                            pendingPunch = null
+                            showAddSheet = true
+                        },
+                        isSearch = query.isNotBlank() || selectedFilter != FILTER_ALL
                     )
                 }
             } else if (selectedGroupMode == GROUP_MODE_MONTH) {
@@ -791,15 +895,6 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                         )
                     }
                 }
-            }
-            item {
-                TrustFooter(
-                    versionName = currentVersion,
-                    updaterEnabled = updaterEnabled,
-                    isChecking = updateState.isChecking,
-                    checkMessage = updateCheckMessage,
-                    onCheckUpdate = { checkUpdatesManually() }
-                )
             }
         }
     }
@@ -894,13 +989,8 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
             stats = periodStats,
             allDays = allDayStats,
             onSelectDay = { date ->
-                val focus = focusDayInMonthView(date, allReceipts)
-                query = ""
-                selectedFilter = FILTER_ALL
-                selectedGroupMode = GROUP_MODE_MONTH
-                expandedMonths = focus.expandedMonths
-                collapsedDays = focus.collapsedDays
                 showInsights = false
+                openHistoryForDay(date)
             },
             expectedDailyMinutes = payrollSettings.expectedDailyMinutes,
             onExportTimesheet = { shareTimesheetPdf(context, allReceipts, payrollSettings) },
@@ -1726,52 +1816,6 @@ private fun ReceiptThumbnail(path: String) {
     }
 }
 
-/**
- * Barra flutuante de registro rápido:
- * Botão primário expandido abre o scanner diretamente;
- * botão secundário compacto abre opções da galeria.
- */
-@Composable
-private fun QuickPunchFabBar(
-    suggestedPunch: PunchChoice,
-    onCameraPunch: (PunchChoice) -> Unit,
-    onOpenOptions: () -> Unit
-) {
-    Row(
-        Modifier.navigationBarsPadding().padding(bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ExtendedFloatingActionButton(
-            onClick = { onCameraPunch(suggestedPunch) },
-            icon = { Icon(Icons.Outlined.CameraAlt, contentDescription = null) },
-            text = {
-                Text(
-                    text = if (suggestedPunch == PunchChoice.EXIT) "Registrar saída" else "Registrar ponto",
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = RoundedCornerShape(18.dp)
-        )
-        Surface(
-            onClick = onOpenOptions,
-            modifier = Modifier.size(56.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            shadowElevation = 6.dp
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.FolderOpen, contentDescription = "Escolher da galeria")
-            }
-        }
-    }
-}
-
 @Composable
 private fun EmptyState(
     onRegisterEntry: () -> Unit,
@@ -2047,6 +2091,8 @@ private fun EditReceiptSheet(
     val selectedChoice = choice
     val selectedOccurrence = occurrence
     val dateValid = isValidWorkDate(workDate)
+    val dateComplete = isCompleteWorkDate(workDate)
+    var carriedTime by remember(receipt.id) { mutableStateOf(false) }
     val entryValid = entryTime.isBlank() || WorkStatsCalculator.parseClockTime(entryTime) != null
     val exitValid = exitTime.isBlank() || WorkStatsCalculator.parseClockTime(exitTime) != null
     val timesValid = when (selectedChoice) {
@@ -2072,10 +2118,15 @@ private fun EditReceiptSheet(
     fun pick(next: PunchChoice) {
         // Entre "Só entrada" e "Só saída", o horário digitado acompanha a troca.
         if (next == PunchChoice.ENTRY && entryField.text.isBlank()) {
+            carriedTime = exitField.text.isNotBlank()
             entryField = exitField.copy(selection = TextRange(exitField.text.length))
         }
         if (next == PunchChoice.EXIT && exitField.text.isBlank()) {
+            carriedTime = entryField.text.isNotBlank()
             exitField = entryField.copy(selection = TextRange(entryField.text.length))
+        }
+        if (next == PunchChoice.BOTH || next == PunchChoice.NONE) {
+            carriedTime = false
         }
         choice = next
         // Só mantém a ocorrência que combina com a nova escolha.
@@ -2127,13 +2178,13 @@ private fun EditReceiptSheet(
                 supportingText = {
                     Text(
                         when {
-                            workDate.isBlank() -> "Ex.: 22/10/2026"
-                            !dateValid -> "Use o formato dd/mm/aaaa"
+                            !dateComplete -> "Ex.: 22/10/2026"
+                            !dateValid -> "Data inválida: confira dia, mês e ano"
                             else -> "Data reconhecida"
                         }
                     )
                 },
-                isError = workDate.isNotBlank() && !dateValid,
+                isError = dateComplete && !dateValid,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
 
@@ -2178,8 +2229,8 @@ private fun EditReceiptSheet(
             }
 
             when (selectedChoice) {
-                PunchChoice.ENTRY -> PunchTimeField("Entrada", entryField, entryValid) { entryField = it }
-                PunchChoice.EXIT -> PunchTimeField("Saída", exitField, exitValid) { exitField = it }
+                PunchChoice.ENTRY -> PunchTimeField("Entrada", entryField, entryValid, carriedTime, { carriedTime = false }) { entryField = it }
+                PunchChoice.EXIT -> PunchTimeField("Saída", exitField, exitValid, carriedTime, { carriedTime = false }) { exitField = it }
                 PunchChoice.BOTH -> {
                     PunchTimeField("Entrada", entryField, entryValid) { entryField = it }
                     PunchTimeField("Saída", exitField, exitValid) { exitField = it }
@@ -2311,24 +2362,44 @@ private fun PunchTimeField(
     label: String,
     field: TextFieldValue,
     isValid: Boolean,
+    carriedFromReceipt: Boolean = false,
+    onCarriedHandled: () -> Unit = {},
     onValueChange: (TextFieldValue) -> Unit
 ) {
     OutlinedTextField(
         value = field,
-        onValueChange = { onValueChange(maskedFieldValue(it, ::formatTimeInput)) },
+        onValueChange = {
+            onCarriedHandled()
+            onValueChange(maskedFieldValue(it, ::formatTimeInput))
+        },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         label = { Text(label) },
         placeholder = { Text("hh:mm") },
         trailingIcon = {
             TextButton(onClick = {
+                onCarriedHandled()
                 val nowText = LocalTime.now().format(editorTimeFormatter)
                 onValueChange(TextFieldValue(nowText, TextRange(nowText.length)))
             }) {
                 Text("Agora")
             }
         },
-        supportingText = { Text(if (field.text.isBlank()) "Ex.: 10:20" else "Horário em hh:mm") },
+        supportingText = {
+            Text(
+                text = when {
+                    carriedFromReceipt -> "Horário do comprovante. Toque em Agora para usar a hora atual."
+                    field.text.isBlank() -> "Ex.: 10:20"
+                    !isValid -> "Horário inválido (formato hh:mm)"
+                    else -> "Horário em hh:mm"
+                },
+                color = when {
+                    carriedFromReceipt -> MaterialTheme.colorScheme.primary
+                    field.text.isNotBlank() && !isValid -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        },
         isError = field.text.isNotBlank() && !isValid,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
     )

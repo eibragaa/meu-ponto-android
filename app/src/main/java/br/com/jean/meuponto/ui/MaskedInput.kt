@@ -13,6 +13,9 @@ import br.com.jean.meuponto.domain.WorkStatsCalculator
 internal fun isValidWorkDate(value: String): Boolean =
     WorkStatsCalculator.parseWorkDate(value) != null
 
+/** Só mostra erro de data quando os 8 dígitos de `dd/MM/aaaa` já foram digitados. */
+internal fun isCompleteWorkDate(value: String): Boolean = value.count { it.isDigit() } == 8
+
 /**
  * Máscara de data: mantém só dígitos, limita a 8 e insere as barras (`dd/MM/yyyy`).
  * Funciona com entrada parcial (`"2"` -> `"2"`, `"2010"` -> `"20/10"`).

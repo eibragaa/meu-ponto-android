@@ -63,6 +63,14 @@ class MaskedInputTest {
     }
 
     @Test
+    fun `data Completa so com oito digitos`() {
+        assertFalse(isCompleteWorkDate(""))
+        assertFalse(isCompleteWorkDate("3"))
+        assertFalse(isCompleteWorkDate("30/11"))
+        assertTrue(isCompleteWorkDate("30/11/2026"))
+    }
+
+    @Test
     fun `valida data real e recusa data impossivel`() {
         assertTrue(isValidWorkDate("20/10/2026"))
         assertTrue(isValidWorkDate("29/02/2024"))
