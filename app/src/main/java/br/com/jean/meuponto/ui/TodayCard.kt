@@ -17,12 +17,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -47,6 +50,7 @@ fun TodayCard(
     status: TodayShiftStatus,
     hasHistory: Boolean = false,
     onRegisterPunch: (PunchChoice) -> Unit,
+    onOpenOptions: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val today = LocalDate.now()
@@ -225,19 +229,24 @@ fun TodayCard(
                         }
                     }
 
-                    Button(
-                        onClick = { onRegisterPunch(PunchChoice.EXIT) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (status.isNightShift) "Bater Saída do Turno Noturno" else "Bater Saída",
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    TodayPunchActionRow(
+                        onOpenOptions = onOpenOptions,
+                        primaryButton = { buttonModifier ->
+                            Button(
+                                onClick = { onRegisterPunch(PunchChoice.EXIT) },
+                                modifier = buttonModifier,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            ) {
+                                Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (status.isNightShift) "Bater Saída do Turno Noturno" else "Bater Saída",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    )
                 }
 
                 TodayShiftState.ON_BREAK -> {
@@ -291,16 +300,21 @@ fun TodayCard(
                         }
                     }
 
-                    Button(
-                        onClick = { onRegisterPunch(PunchChoice.ENTRY) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
-                    ) {
-                        Icon(Icons.Outlined.AccessTime, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Bater Volta do Almoço", fontWeight = FontWeight.Bold)
-                    }
+                    TodayPunchActionRow(
+                        onOpenOptions = onOpenOptions,
+                        primaryButton = { buttonModifier ->
+                            Button(
+                                onClick = { onRegisterPunch(PunchChoice.ENTRY) },
+                                modifier = buttonModifier,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+                            ) {
+                                Icon(Icons.Outlined.AccessTime, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Bater Volta do Almoço", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    )
                 }
 
                 TodayShiftState.COMPLETED -> {
@@ -341,15 +355,20 @@ fun TodayCard(
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = { onRegisterPunch(PunchChoice.ENTRY) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Registrar Novo Ponto")
-                    }
+                    TodayPunchActionRow(
+                        onOpenOptions = onOpenOptions,
+                        primaryButton = { buttonModifier ->
+                            OutlinedButton(
+                                onClick = { onRegisterPunch(PunchChoice.ENTRY) },
+                                modifier = buttonModifier,
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Registrar Novo Ponto")
+                            }
+                        }
+                    )
                 }
 
                 TodayShiftState.NO_RECORD -> {
@@ -363,17 +382,52 @@ fun TodayCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Button(
-                        onClick = { onRegisterPunch(PunchChoice.ENTRY) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (hasHistory) "Registrar ponto de hoje" else "Iniciar Jornada", fontWeight = FontWeight.Bold)
-                    }
+                    TodayPunchActionRow(
+                        onOpenOptions = onOpenOptions,
+                        primaryButton = { buttonModifier ->
+                            Button(
+                                onClick = { onRegisterPunch(PunchChoice.ENTRY) },
+                                modifier = buttonModifier,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            ) {
+                                Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (hasHistory) "Registrar ponto de hoje" else "Iniciar Jornada", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayPunchActionRow(
+    onOpenOptions: (() -> Unit)?,
+    primaryButton: @Composable (Modifier) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        primaryButton(Modifier.weight(1f))
+        if (onOpenOptions != null) {
+            FilledTonalIconButton(
+                onClick = onOpenOptions,
+                modifier = Modifier.size(44.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            ) {
+                Icon(
+                    Icons.Outlined.FolderOpen,
+                    contentDescription = "Escolher da galeria ou registrar manualmente"
+                )
             }
         }
     }
