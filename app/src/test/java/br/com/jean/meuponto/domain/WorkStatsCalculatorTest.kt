@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.LocalTime
 
 class WorkStatsCalculatorTest {
 
@@ -550,7 +551,8 @@ class WorkStatsCalculatorTest {
         val resolved = WorkStatsCalculator.resolveOcrReceipt(
             recognizedText = "HORA 17:12 REGISTRO",
             preferredPunch = PunchChoice.EXIT,
-            today = LocalDate.of(2026, 10, 22)
+            today = LocalDate.of(2026, 10, 22),
+            nowTime = LocalTime.of(17, 20)
         )
 
         assertEquals("22/10/2026", resolved.workDate)

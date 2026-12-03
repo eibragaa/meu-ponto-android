@@ -45,6 +45,7 @@ import java.util.Locale
 @Composable
 fun TodayCard(
     status: TodayShiftStatus,
+    hasHistory: Boolean = false,
     onRegisterPunch: (PunchChoice) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -353,7 +354,11 @@ fun TodayCard(
 
                 TodayShiftState.NO_RECORD -> {
                     Text(
-                        text = "Sua jornada ainda não começou. Registre seu comprovante para iniciar o acompanhamento diário.",
+                        text = if (hasHistory) {
+                            "Nenhum ponto registrado hoje. Seus registros anteriores continuam salvos."
+                        } else {
+                            "Sua jornada ainda não começou. Registre seu comprovante para iniciar o acompanhamento diário."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -366,7 +371,7 @@ fun TodayCard(
                     ) {
                         Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Iniciar Jornada", fontWeight = FontWeight.Bold)
+                        Text(if (hasHistory) "Registrar ponto de hoje" else "Iniciar Jornada", fontWeight = FontWeight.Bold)
                     }
                 }
             }

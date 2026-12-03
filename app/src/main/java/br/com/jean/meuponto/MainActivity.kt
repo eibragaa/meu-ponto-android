@@ -190,6 +190,7 @@ import br.com.jean.meuponto.ui.formatDateInput
 import br.com.jean.meuponto.ui.formatTimeInput
 import br.com.jean.meuponto.ui.groupModes
 import br.com.jean.meuponto.ui.groupReceipts
+import br.com.jean.meuponto.ui.isCompleteWorkDate
 import br.com.jean.meuponto.ui.isValidWorkDate
 import br.com.jean.meuponto.ui.maskedFieldValue
 import br.com.jean.meuponto.updater.AboutSheet
@@ -653,6 +654,7 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
             item(key = "today-card") {
                 TodayCard(
                     status = todayStatus,
+                    hasHistory = allReceipts.isNotEmpty(),
                     onRegisterPunch = ::startScanner
                 )
             }
@@ -2047,6 +2049,8 @@ private fun EditReceiptSheet(
     val selectedChoice = choice
     val selectedOccurrence = occurrence
     val dateValid = isValidWorkDate(workDate)
+    val dateComplete = isCompleteWorkDate(workDate)
+    var carriedTime by remember(receipt.id) { mutableStateOf(false) }
     val entryValid = entryTime.isBlank() || WorkStatsCalculator.parseClockTime(entryTime) != null
     val exitValid = exitTime.isBlank() || WorkStatsCalculator.parseClockTime(exitTime) != null
     val timesValid = when (selectedChoice) {
@@ -2072,10 +2076,15 @@ private fun EditReceiptSheet(
     fun pick(next: PunchChoice) {
         // Entre "Só entrada" e "Só saída", o horário digitado acompanha a troca.
         if (next == PunchChoice.ENTRY && entryField.text.isBlank()) {
+            carriedTime = exitField.text.isNotBlank()
             entryField = exitField.copy(selection = TextRange(exitField.text.length))
         }
         if (next == PunchChoice.EXIT && exitField.text.isBlank()) {
+            carriedTime = entryField.text.isNotBlank()
             exitField = entryField.copy(selection = TextRange(entryField.text.length))
+        }
+        if (next == PunchChoice.BOTH || next == PunchChoice.NONE) {
+            carriedTime = false
         }
         choice = next
         // Só mantém a ocorrência que combina com a nova escolha.
@@ -2127,13 +2136,13 @@ private fun EditReceiptSheet(
                 supportingText = {
                     Text(
                         when {
-                            workDate.isBlank() -> "Ex.: 22/10/2026"
-                            !dateValid -> "Use o formato dd/mm/aaaa"
+                            !dateComplete -> "Ex.: 22/10/2026"
+                            !dateValid -> "Data inválida: confira dia, mês e ano"
                             else -> "Data reconhecida"
                         }
                     )
                 },
-                isError = workDate.isNotBlank() && !dateValid,
+                isError = dateComplete && !dateValid,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
 
@@ -2178,8 +2187,8 @@ private fun EditReceiptSheet(
             }
 
             when (selectedChoice) {
-                PunchChoice.ENTRY -> PunchTimeField("Entrada", entryField, entryValid) { entryField = it }
-                PunchChoice.EXIT -> PunchTimeField("Saída", exitField, exitValid) { exitField = it }
+                PunchChoice.ENTRY -> PunchTimeField("Entrada", entryField, entryValid, carriedTime, { carriedTime = false }) { entryField = it }
+                PunchChoice.EXIT -> PunchTimeField("Saída", exitField, exitValid, carriedTime, { carriedTime = false }) { exitField = it }
                 PunchChoice.BOTH -> {
                     PunchTimeField("Entrada", entryField, entryValid) { entryField = it }
                     PunchTimeField("Saída", exitField, exitValid) { exitField = it }
@@ -2311,24 +2320,44 @@ private fun PunchTimeField(
     label: String,
     field: TextFieldValue,
     isValid: Boolean,
+    carriedFromReceipt: Boolean = false,
+    onCarriedHandled: () -> Unit = {},
     onValueChange: (TextFieldValue) -> Unit
 ) {
     OutlinedTextField(
         value = field,
-        onValueChange = { onValueChange(maskedFieldValue(it, ::formatTimeInput)) },
+        onValueChange = {
+            onCarriedHandled()
+            onValueChange(maskedFieldValue(it, ::formatTimeInput))
+        },
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         label = { Text(label) },
         placeholder = { Text("hh:mm") },
         trailingIcon = {
             TextButton(onClick = {
+                onCarriedHandled()
                 val nowText = LocalTime.now().format(editorTimeFormatter)
                 onValueChange(TextFieldValue(nowText, TextRange(nowText.length)))
             }) {
                 Text("Agora")
             }
         },
-        supportingText = { Text(if (field.text.isBlank()) "Ex.: 10:20" else "Horário em hh:mm") },
+        supportingText = {
+            Text(
+                text = when {
+                    carriedFromReceipt -> "Horário do comprovante. Toque em Agora para usar a hora atual."
+                    field.text.isBlank() -> "Ex.: 10:20"
+                    !isValid -> "Horário inválido (formato hh:mm)"
+                    else -> "Horário em hh:mm"
+                },
+                color = when {
+                    carriedFromReceipt -> MaterialTheme.colorScheme.primary
+                    field.text.isNotBlank() && !isValid -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        },
         isError = field.text.isNotBlank() && !isValid,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
     )
