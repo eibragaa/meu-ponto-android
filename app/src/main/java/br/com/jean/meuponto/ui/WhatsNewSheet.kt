@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import br.com.jean.meuponto.updater.formatReleaseNotesForDisplay
 
 /** Altura máxima das notas para o botão de fechar continuar visível em releases longas. */
 private val WhatsNewNotesMaxHeightDp = 420.dp
@@ -58,7 +59,7 @@ fun WhatsNewSheet(
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    text = notes.ifBlank { "Esta versão traz melhorias e correções." },
+                    text = formatReleaseNotesForDisplay(notes).ifBlank { "Esta versão traz melhorias e correções." },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

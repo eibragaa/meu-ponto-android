@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -58,6 +59,7 @@ fun AppNavigationDrawerContent(
     onOpenPending: () -> Unit,
     onOpenInsights: () -> Unit,
     onExportTimesheet: () -> Unit,
+    onExportCsv: () -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
     ModalDrawerSheet(
@@ -142,6 +144,11 @@ fun AppNavigationDrawerContent(
                 icon = Icons.Outlined.Share,
                 label = "Espelho de Ponto (PDF)",
                 onClick = onExportTimesheet
+            )
+            DrawerFeatureItem(
+                icon = Icons.Outlined.Description,
+                label = "Exportar planilha (CSV)",
+                onClick = onExportCsv
             )
 
             Spacer(Modifier.weight(1f, fill = true))

@@ -18,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Schedule
@@ -80,6 +82,8 @@ fun SettingsSheet(
     onOpenReminder: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenTerms: () -> Unit = {},
+    onRequestDeleteAllData: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
@@ -153,6 +157,21 @@ fun SettingsSheet(
                 subtitle = "Versão $currentVersion · Privacidade e checagem",
                 onClick = onOpenAbout
             )
+
+            SettingsActionRow(
+                icon = Icons.Outlined.Description,
+                title = "Termos de uso e aviso legal",
+                subtitle = "Conferência pessoal, limites do OCR e LGPD",
+                onClick = onOpenTerms
+            )
+
+            SettingsActionRow(
+                icon = Icons.Outlined.DeleteOutline,
+                title = "Apagar todos os dados",
+                subtitle = "Remove comprovantes, fotos e ajustes deste aparelho",
+                destructive = true,
+                onClick = onRequestDeleteAllData
+            )
         }
     }
 }
@@ -210,6 +229,7 @@ private fun SettingsActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    destructive: Boolean = false,
     onClick: () -> Unit
 ) {
     Surface(
@@ -229,7 +249,7 @@ private fun SettingsActionRow(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(Modifier.width(14.dp))
@@ -238,7 +258,7 @@ private fun SettingsActionRow(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = subtitle,

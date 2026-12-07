@@ -67,6 +67,7 @@ import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
@@ -167,6 +168,7 @@ import br.com.jean.meuponto.ui.Coral
 import br.com.jean.meuponto.ui.HistorySheet
 import br.com.jean.meuponto.ui.RecentHistoryCard
 import br.com.jean.meuponto.ui.SettingsSheet
+import br.com.jean.meuponto.ui.TermsOfUseDialog
 import br.com.jean.meuponto.ui.TodayCard
 import br.com.jean.meuponto.ui.availableCalendarMonths
 import br.com.jean.meuponto.ui.initialCompactMonth
@@ -319,6 +321,8 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     var showInsights by rememberSaveable { mutableStateOf(false) }
     var showReminderSheet by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    var showTerms by rememberSaveable { mutableStateOf(!context.getSharedPreferences("meu_ponto_preferences", Context.MODE_PRIVATE).getBoolean("terms_accepted_v1", false)) }
+    var showDeleteAllConfirmation by rememberSaveable { mutableStateOf(false) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var backupPasswordDialog by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -838,7 +842,43 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                 showSettingsSheet = false
                 showAboutSheet = true
             },
+            onOpenTerms = {
+                showSettingsSheet = false
+                showTerms = true
+            },
+            onRequestDeleteAllData = { showDeleteAllConfirmation = true },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showTerms) {
+        TermsOfUseDialog(
+            isFirstLaunch = !context.getSharedPreferences("meu_ponto_preferences", Context.MODE_PRIVATE).getBoolean("terms_accepted_v1", false),
+            onAccept = {
+                context.getSharedPreferences("meu_ponto_preferences", Context.MODE_PRIVATE).edit().putBoolean("terms_accepted_v1", true).apply()
+                showTerms = false
+            }
+        )
+    }
+
+    if (showDeleteAllConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAllConfirmation = false },
+            title = { Text("Apagar todos os dados?") },
+            text = { Text("Esta ação remove permanentemente os comprovantes e as fotos armazenadas neste aparelho. Faça um backup antes, se quiser guardar uma cópia.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteAllConfirmation = false
+                    scope.launch {
+                        dao.deleteAll()
+                        File(context.filesDir, "receipts").listFiles()?.forEach { it.delete() }
+                        context.getSharedPreferences("meu_ponto_preferences", Context.MODE_PRIVATE).edit().clear().apply()
+                        payrollSettings = PayrollSettings()
+                        showMessage("Dados apagados deste aparelho.")
+                    }
+                }) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteAllConfirmation = false }) { Text("Cancelar") } }
         )
     }
 
@@ -1236,47 +1276,52 @@ private fun Header(
     onMenuClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(
-            onClick = onMenuClick,
-            modifier = Modifier.size(42.dp).background(MaterialTheme.colorScheme.surface, CircleShape)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Outlined.Menu,
-                contentDescription = "Abrir menu de funcionalidades",
-                tint = MaterialTheme.colorScheme.primary
-            )
+            IconButton(
+                onClick = onMenuClick,
+                modifier = Modifier.size(42.dp).background(MaterialTheme.colorScheme.surface, CircleShape)
+            ) {
+                Icon(
+                    Icons.Outlined.Menu,
+                    contentDescription = "Abrir menu de funcionalidades",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            IconButton(
+                onClick = onSettingsClick,
+                modifier = Modifier.size(42.dp).background(MaterialTheme.colorScheme.surface, CircleShape)
+            ) {
+                Icon(Icons.Outlined.Settings, contentDescription = "Configurações", tint = MaterialTheme.colorScheme.primary)
+            }
         }
-        Spacer(Modifier.width(10.dp))
-        MeuPontoMark(Modifier.size(40.dp))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                "Meu Ponto",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                "Clareza para sua jornada",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        IconButton(
-            onClick = onSettingsClick,
-            modifier = Modifier.size(42.dp).background(MaterialTheme.colorScheme.surface, CircleShape)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.align(Alignment.Center)
         ) {
-            Icon(
-                Icons.Outlined.Settings,
-                contentDescription = "Configurações",
-                tint = MaterialTheme.colorScheme.primary
-            )
+            MeuPontoMark(Modifier.size(40.dp))
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    "Meu Ponto",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "Clareza para sua jornada",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -2136,6 +2181,13 @@ private fun BackupPasswordDialog(action: String, onDismiss: () -> Unit, onConfir
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (isCreate && password.isBlank()) {
+                Text(
+                    "Sem senha, o arquivo não será criptografado. Qualquer pessoa com acesso a ele poderá ler seus comprovantes e dados pessoais.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },

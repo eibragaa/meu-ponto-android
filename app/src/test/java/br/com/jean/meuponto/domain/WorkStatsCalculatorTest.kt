@@ -611,6 +611,32 @@ class WorkStatsCalculatorTest {
     }
 
     @Test
+    fun `ocr recupera horario quando HORA e separador quebram de linha`() {
+        val resolved = WorkStatsCalculator.resolveOcrReceipt(
+            recognizedText = "DATA: 07/12/2026\nHORA\n:06:56",
+            preferredPunch = PunchChoice.EXIT,
+            today = LocalDate.of(2026, 12, 7)
+        )
+
+        assertEquals("07/12/2026", resolved.workDate)
+        assertEquals("06:56", resolved.exitTime)
+        assertFalse(resolved.needsReview)
+    }
+
+    @Test
+    fun `ocr pede revisao quando data do cupom difere da captura por mais de um dia`() {
+        val resolved = WorkStatsCalculator.resolveOcrReceipt(
+            recognizedText = "DATA: 02/12/2026 HORA: 08:00",
+            preferredPunch = PunchChoice.ENTRY,
+            today = LocalDate.of(2026, 12, 7)
+        )
+
+        assertEquals("02/12/2026", resolved.workDate)
+        assertTrue(resolved.needsReview)
+        assertTrue(resolved.dateNeedsConfirmation)
+    }
+
+    @Test
     fun `ocr com ano curto de 2 digitos normaliza para 4 digitos`() {
         val text = "COMPROVANTE DATA 25/11/26 22:41"
         val resolved = WorkStatsCalculator.resolveOcrReceipt(

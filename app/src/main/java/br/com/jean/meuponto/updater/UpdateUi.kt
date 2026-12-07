@@ -160,7 +160,7 @@ fun UpdateDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = updateInfo.releaseNotes,
+                            text = formatReleaseNotesForDisplay(updateInfo.releaseNotes),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(12.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant

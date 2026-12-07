@@ -82,7 +82,8 @@ data class ResolvedOcrReceipt(
     val entryTime: String?,
     val exitTime: String?,
     val needsReview: Boolean,
-    val usedTodayFallback: Boolean
+    val usedTodayFallback: Boolean,
+    val dateNeedsConfirmation: Boolean = false
 )
 
 /**
@@ -107,21 +108,66 @@ object WorkStatsCalculator {
     private val timeFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT)
     private val explicitDatePattern =
-        Regex("(?i)\\bDATA[:.\\s]*(\\d{2})[./\\s|-]+(\\d{2})[./\\s|-]+(\\d{2}|\\d{4})\\b")
+        Regex("(?i)\\bDATA[:.\\s]*([0-9OolI]{2})[./\\s|-]+([0-9OolI]{2})[./\\s|-]+([0-9OolI]{2}|[0-9OolI]{4})\\b")
     private val generalDatePattern =
         Regex("\\b(\\d{2})[./-](\\d{2})[./-](\\d{2}|\\d{4})\\b")
+    private val explicitHourPattern =
+        Regex("(?i)\\bHORA\\s*[:.;]?\\s*[:.;]?\\s*([0-2OolI][0-9OolI])\\s*[:.;]\\s*([0-5OolI][0-9OolI])\\b")
     private val timePattern = Regex("\\b([01]?\\d|2[0-3]):([0-5]\\d)\\b")
+    private val looseTimePattern = Regex("(?<!\\d)([01]?\\d|2[0-3])\\s*[:;]\\s*([0-5]\\d)(?!\\d)")
+
+    private fun fixThermalDigits(raw: String): String = raw
+        .replace('O', '0')
+        .replace('o', '0')
+        .replace('I', '1')
+        .replace('l', '1')
 
     fun normalizeWorkDate(value: String): String? {
         val match = explicitDatePattern.find(value) ?: generalDatePattern.find(value) ?: return null
-        val day = match.groupValues[1]
-        val month = match.groupValues[2]
-        var year = match.groupValues[3]
+        val day = fixThermalDigits(match.groupValues[1])
+        val month = fixThermalDigits(match.groupValues[2])
+        var year = fixThermalDigits(match.groupValues[3])
         if (year.length == 2) {
             year = "20$year"
         }
         val normalized = "$day/$month/$year"
         return normalized.takeIf { parseWorkDate(it) != null }
+    }
+
+    internal fun extractClockTimes(recognizedText: String): List<String> {
+        // Cupons térmicos costumam quebrar o campo após HORA e deixar o separador antes do valor.
+        val normalizedText = recognizedText
+            .replace(Regex("(?i)\\bHORA\\s*[:.]?\\s*\\r?\\n\\s*[:.]\\s*"), "HORA ")
+            .replace(Regex("(?i)\\bHORA\\s*\\r?\\n\\s*"), "HORA ")
+        val explicit = explicitHourPattern.findAll(normalizedText)
+            .mapNotNull { match ->
+                val h = fixThermalDigits(match.groupValues[1]).toIntOrNull()
+                val m = fixThermalDigits(match.groupValues[2]).toIntOrNull()
+                if (h != null && m != null && h in 0..23 && m in 0..59) {
+                    "%02d:%02d".format(h, m)
+                } else {
+                    null
+                }
+            }
+            .toList()
+        if (explicit.isNotEmpty()) return explicit
+
+        val strict = timePattern.findAll(normalizedText)
+            .mapNotNull { normalizeClockTime(it.value) }
+            .toList()
+        if (strict.isNotEmpty()) return strict
+
+        return looseTimePattern.findAll(normalizedText)
+            .mapNotNull { match ->
+                val h = match.groupValues[1].toIntOrNull()
+                val m = match.groupValues[2].toIntOrNull()
+                if (h != null && m != null && h in 0..23 && m in 0..59) {
+                    "%02d:%02d".format(h, m)
+                } else {
+                    null
+                }
+            }
+            .toList()
     }
 
     fun normalizeClockTime(value: String): String? {
@@ -240,9 +286,10 @@ object WorkStatsCalculator {
         nowTime: LocalTime = LocalTime.now()
     ): ResolvedOcrReceipt {
         val recognizedDate = normalizeWorkDate(recognizedText)
-        val times = timePattern.findAll(recognizedText)
-            .mapNotNull { normalizeClockTime(it.value) }
-            .toList()
+        val dateNeedsConfirmation = recognizedDate?.let { parsed ->
+            parseWorkDate(parsed)?.let { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(today, it)) > 1 } ?: false
+        } ?: false
+        val times = extractClockTimes(recognizedText)
         val punches = ocrPunches(times)
         var entry = punches.entry
         var exit = punches.exit
@@ -271,14 +318,15 @@ object WorkStatsCalculator {
             }
         }
 
-        val needsReview = effectiveDate.isBlank() || !hasTypedPunch || fallbackNeedsConfirmation
+        val needsReview = effectiveDate.isBlank() || !hasTypedPunch || fallbackNeedsConfirmation || dateNeedsConfirmation
         return ResolvedOcrReceipt(
             workDate = effectiveDate,
             workTime = punches.workTime,
             entryTime = entry,
             exitTime = exit,
             needsReview = needsReview,
-            usedTodayFallback = usedTodayFallback
+            usedTodayFallback = usedTodayFallback,
+            dateNeedsConfirmation = dateNeedsConfirmation
         )
     }
 

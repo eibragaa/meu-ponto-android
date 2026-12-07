@@ -76,6 +76,8 @@ internal suspend fun recognizeAndSave(
     )
 
     return when {
+        resolved.dateNeedsConfirmation ->
+            "Comprovante salvo — a data lida difere da data da captura. Revise antes de usar."
         resolved.workDate.isBlank() && resolved.workTime.isBlank() ->
             "Comprovante salvo — revise data e horário."
         resolved.workTime.isBlank() ->
