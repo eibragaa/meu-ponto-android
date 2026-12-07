@@ -132,21 +132,6 @@ fun InsightsSheet(
                 }
             }
 
-            if (calendarMonths.isNotEmpty()) {
-                CompactMonthCalendar(
-                    month = compactMonth,
-                    months = calendarMonths,
-                    stats = stats,
-                    allDays = allDays,
-                    expectedDailyMinutes = expectedDailyMinutes,
-                    periodStart = stats.periodStart,
-                    periodEnd = stats.periodEnd,
-                    reduceMotion = reduceMotion,
-                    onSelectDay = onSelectDay,
-                    onMonthChange = { compactMonthKey = it.toString() }
-                )
-            }
-
             InsightCard(
                 icon = Icons.Outlined.Schedule,
                 title = "Horas trabalhadas",
@@ -193,6 +178,21 @@ fun InsightsSheet(
                     title = "Saldo contra jornada esperada",
                     value = formatSignedMinutes(balance),
                     detail = if (balance >= 0) "Você está acima da jornada esperada." else "Horas a compensar no período."
+                )
+            }
+
+            if (calendarMonths.isNotEmpty()) {
+                CompactMonthCalendar(
+                    month = compactMonth,
+                    months = calendarMonths,
+                    stats = stats,
+                    allDays = allDays,
+                    expectedDailyMinutes = expectedDailyMinutes,
+                    periodStart = stats.periodStart,
+                    periodEnd = stats.periodEnd,
+                    reduceMotion = reduceMotion,
+                    onSelectDay = onSelectDay,
+                    onMonthChange = { compactMonthKey = it.toString() }
                 )
             }
 

@@ -1,0 +1,258 @@
+package br.com.jean.meuponto.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import br.com.jean.meuponto.domain.PayrollSettings
+import br.com.jean.meuponto.domain.ReminderSettings
+import br.com.jean.meuponto.domain.formatMinutes
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+private val settingsDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM")
+
+internal fun formatPayrollSummary(
+    settings: PayrollSettings,
+    today: LocalDate = LocalDate.now()
+): String {
+    val start = settings.effectiveStart(today).format(settingsDateFormatter)
+    val end = settings.effectiveEnd(today).format(settingsDateFormatter)
+    val goal = settings.expectedDailyMinutes?.let { "Meta ${formatMinutes(it)}/dia" } ?: "Sem meta diária"
+    return "$start a $end · $goal"
+}
+
+internal fun formatReminderSummary(settings: ReminderSettings): String =
+    if (settings.enabled) {
+        "Ativo · ${settings.leadMinutes} min antes da entrada"
+    } else {
+        "Desativado"
+    }
+
+/**
+ * Menu central de configurações e utilitários do app.
+ *
+ * Agrupa aparência (tema), período de folha, lembrete de ponto, backup e informações de versão
+ * em um único ponto de entrada na barra superior direita.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(
+    isDarkTheme: Boolean,
+    payrollSettings: PayrollSettings,
+    reminderSettings: ReminderSettings,
+    currentVersion: String,
+    onToggleTheme: () -> Unit,
+    onOpenPayroll: () -> Unit,
+    onOpenReminder: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "Configurações",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "Aparência, jornada, backup e atualizações",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            SettingsToggleRow(
+                icon = if (isDarkTheme) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
+                title = "Tema escuro",
+                subtitle = if (isDarkTheme) "Ativado" else "Desativado",
+                checked = isDarkTheme,
+                onToggle = onToggleTheme
+            )
+
+            SettingsActionRow(
+                icon = Icons.Outlined.Tune,
+                title = "Período de folha e jornada",
+                subtitle = formatPayrollSummary(payrollSettings),
+                onClick = onOpenPayroll
+            )
+
+            SettingsActionRow(
+                icon = Icons.Outlined.Schedule,
+                title = "Lembrete de ponto",
+                subtitle = formatReminderSummary(reminderSettings),
+                onClick = onOpenReminder
+            )
+
+            SettingsActionRow(
+                icon = Icons.Outlined.CloudOff,
+                title = "Backup e restauração",
+                subtitle = "Criar ou restaurar arquivo protegido por senha",
+                onClick = onOpenBackup
+            )
+
+            SettingsActionRow(
+                icon = Icons.Outlined.Info,
+                title = "Sobre e atualizações",
+                subtitle = "Versão $currentVersion · Privacidade e checagem",
+                onClick = onOpenAbout
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onToggle)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = checked, onCheckedChange = { onToggle() })
+        }
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
