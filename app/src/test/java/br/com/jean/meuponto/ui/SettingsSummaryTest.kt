@@ -27,7 +27,7 @@ class SettingsSummaryTest {
             ),
             today = LocalDate.of(2026, 12, 5)
         )
-        assertEquals("05/11 a 05/12 · Meta 8h00/dia", result)
+        assertEquals("05/11 a 05/12 · Meta 8h/dia", result)
     }
 
     @Test
