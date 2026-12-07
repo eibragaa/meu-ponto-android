@@ -53,14 +53,13 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -70,6 +69,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -79,6 +79,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -158,10 +160,12 @@ import br.com.jean.meuponto.domain.receiptTimeLabel
 import br.com.jean.meuponto.domain.suggestedNextPunch
 import br.com.jean.meuponto.domain.calculateTodayShiftStatus
 import br.com.jean.meuponto.domain.buildRecentHistory
+import br.com.jean.meuponto.ui.AppNavigationDrawerContent
 import br.com.jean.meuponto.ui.CompactMonthCalendar
 import br.com.jean.meuponto.ui.Coral
 import br.com.jean.meuponto.ui.HistorySheet
 import br.com.jean.meuponto.ui.RecentHistoryCard
+import br.com.jean.meuponto.ui.SettingsSheet
 import br.com.jean.meuponto.ui.TodayCard
 import br.com.jean.meuponto.ui.availableCalendarMonths
 import br.com.jean.meuponto.ui.initialCompactMonth
@@ -313,6 +317,8 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     var showPayrollSettings by rememberSaveable { mutableStateOf(false) }
     var showInsights by rememberSaveable { mutableStateOf(false) }
     var showReminderSheet by rememberSaveable { mutableStateOf(false) }
+    var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var backupPasswordDialog by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Registros em edição/exibição/exclusão: guardam o objeto inteiro para a folha não precisar
@@ -650,25 +656,81 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
         )
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp)
+    fun runFromDrawer(action: () -> Unit) {
+        scope.launch {
+            drawerState.close()
+            action()
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            AppNavigationDrawerContent(
+                currentVersion = currentVersion,
+                totalReceipts = allReceipts.size,
+                pendingReceipts = periodStats.pendingReceipts,
+                brandMark = { MeuPontoMark(Modifier.size(40.dp)) },
+                onRegisterScanner = { runFromDrawer { startScanner(suggestedPunch) } },
+                onManualPunch = {
+                    runFromDrawer {
+                        manualPunchChoice = suggestedPunch
+                        showManualPunch = true
+                    }
+                },
+                onImportGallery = {
+                    runFromDrawer {
+                        pendingPunch = suggestedPunch
+                        importReceipt.launch(arrayOf("image/*"))
+                    }
+                },
+                onOpenHistory = { runFromDrawer { openFullHistory() } },
+                onOpenPending = {
+                    runFromDrawer {
+                        openFullHistory(
+                            filter = "review",
+                            subtitle = "Comprovantes pendentes de revisão"
+                        )
+                    }
+                },
+                onOpenInsights = { runFromDrawer { showInsights = true } },
+                onExportTimesheet = {
+                    runFromDrawer {
+                        if (allReceipts.isEmpty()) {
+                            showMessage("Registre pelo menos um comprovante para gerar o espelho de ponto.")
+                        } else {
+                            shareTimesheetPdf(context, allReceipts, payrollSettings)
+                        }
+                    }
+                },
+                onOpenSettings = { runFromDrawer { showSettingsSheet = true } }
             )
         }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).statusBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item { Header(isDarkTheme = isDarkTheme, onThemeClick = onToggleTheme, onBackupClick = { showBackupSheet = true }, onAboutClick = { showAboutSheet = true }) }
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp)
+                )
+            }
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding).statusBarsPadding(),
+                contentPadding = PaddingValues(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item {
+                    Header(
+                        onMenuClick = { scope.launch { drawerState.open() } },
+                        onSettingsClick = { showSettingsSheet = true }
+                    )
+                }
             updateState.bannerVersion?.let { bannerVersion ->
                 item(key = "update-banner") {
                     UpdateBanner(
@@ -749,6 +811,34 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                 )
             }
         }
+    }
+    }
+
+    if (showSettingsSheet) {
+        SettingsSheet(
+            isDarkTheme = isDarkTheme,
+            payrollSettings = payrollSettings,
+            reminderSettings = reminderSettings,
+            currentVersion = currentVersion,
+            onToggleTheme = onToggleTheme,
+            onOpenPayroll = {
+                showSettingsSheet = false
+                showPayrollSettings = true
+            },
+            onOpenReminder = {
+                showSettingsSheet = false
+                showReminderSheet = true
+            },
+            onOpenBackup = {
+                showSettingsSheet = false
+                showBackupSheet = true
+            },
+            onOpenAbout = {
+                showSettingsSheet = false
+                showAboutSheet = true
+            },
+            onDismiss = { showSettingsSheet = false }
+        )
     }
 
     if (showHistorySheet) {
@@ -1142,28 +1232,50 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
 
 @Composable
 private fun Header(
-    isDarkTheme: Boolean,
-    onThemeClick: () -> Unit,
-    onBackupClick: () -> Unit,
-    onAboutClick: () -> Unit
+    onMenuClick: () -> Unit,
+    onSettingsClick: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        MeuPontoMark(Modifier.size(46.dp))
-        Spacer(Modifier.width(12.dp))
+        IconButton(
+            onClick = onMenuClick,
+            modifier = Modifier.size(42.dp).background(MaterialTheme.colorScheme.surface, CircleShape)
+        ) {
+            Icon(
+                Icons.Outlined.Menu,
+                contentDescription = "Abrir menu de funcionalidades",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        MeuPontoMark(Modifier.size(40.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text("Meu Ponto", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-            Text("Clareza para sua jornada", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Meu Ponto",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "Clareza para sua jornada",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        IconButton(onClick = onThemeClick, modifier = Modifier.size(42.dp).background(MaterialTheme.colorScheme.surface, CircleShape)) {
-            Icon(if (isDarkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode, contentDescription = if (isDarkTheme) "Ativar tema claro" else "Ativar tema escuro", tint = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(Modifier.width(6.dp))
-        IconButton(onClick = onBackupClick, modifier = Modifier.size(42.dp).background(MaterialTheme.colorScheme.surface, CircleShape)) {
-            Icon(Icons.Outlined.CloudOff, contentDescription = "Status do backup", tint = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(Modifier.width(6.dp))
-        IconButton(onClick = onAboutClick, modifier = Modifier.size(42.dp).background(MaterialTheme.colorScheme.surface, CircleShape)) {
-            Icon(Icons.Outlined.Info, contentDescription = "Sobre e Atualizações", tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        IconButton(
+            onClick = onSettingsClick,
+            modifier = Modifier.size(42.dp).background(MaterialTheme.colorScheme.surface, CircleShape)
+        ) {
+            Icon(
+                Icons.Outlined.Settings,
+                contentDescription = "Configurações",
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
