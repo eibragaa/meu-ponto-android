@@ -47,6 +47,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import br.com.jean.meuponto.R
+import br.com.jean.meuponto.domain.CltPeriodSummary
 import br.com.jean.meuponto.domain.PeriodStats
 import br.com.jean.meuponto.domain.WorkDayStats
 import br.com.jean.meuponto.domain.formatMinutes
@@ -77,8 +78,10 @@ fun InsightsSheet(
     allDays: Map<String, WorkDayStats> = stats.days,
     onSelectDay: (String) -> Unit = {},
     expectedDailyMinutes: Int? = null,
+    cltSummary: CltPeriodSummary? = null,
     onOpenReminder: (() -> Unit)? = null,
     onExportTimesheet: (() -> Unit)? = null,
+    onExportCsv: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val reduceMotion = remember { !ValueAnimator.areAnimatorsEnabled() }
@@ -181,6 +184,24 @@ fun InsightsSheet(
                 )
             }
 
+            if (cltSummary != null && cltSummary.totalNightClockMinutes > 0) {
+                InsightCard(
+                    icon = Icons.Outlined.Schedule,
+                    title = "Adicional noturno (22h–05h)",
+                    value = formatMinutes(cltSummary.totalNightClockMinutes),
+                    detail = "Redução noturna (52m30s): +${formatMinutes(cltSummary.totalNightReductionMinutes)}"
+                )
+            }
+
+            if (cltSummary != null && (cltSummary.totalOvertimeMinutes > 0 || cltSummary.totalShortfallMinutes > 0)) {
+                InsightCard(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "H. Extras e faltas (com tolerância)",
+                    value = "+${formatMinutes(cltSummary.totalOvertimeMinutes)}",
+                    detail = "Faltas/atrasos no período: ${formatMinutes(cltSummary.totalShortfallMinutes)}"
+                )
+            }
+
             if (calendarMonths.isNotEmpty()) {
                 CompactMonthCalendar(
                     month = compactMonth,
@@ -211,10 +232,26 @@ fun InsightsSheet(
                     Text("Espelho de Ponto (PDF)")
                 }
                 Text(
-                    "Tabela A4 com data, batidas, total do dia e campo de assinatura.",
+                    "Tabela A4 de conferência pessoal com todos os dias do período, extras, atrasos e adicional noturno.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            if (onExportCsv != null) {
+                OutlinedButton(
+                    onClick = onExportCsv,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Icon(
+                        Icons.Outlined.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Exportar planilha (CSV / Excel)")
+                }
             }
 
             if (onOpenReminder != null) {

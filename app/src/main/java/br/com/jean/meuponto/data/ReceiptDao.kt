@@ -65,4 +65,7 @@ interface ReceiptDao {
 
     @Query("DELETE FROM receipts WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM receipts")
+    suspend fun deleteAll()
 }

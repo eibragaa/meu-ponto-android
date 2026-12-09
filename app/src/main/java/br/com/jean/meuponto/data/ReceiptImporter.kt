@@ -49,7 +49,8 @@ internal suspend fun recognizeAndSave(
     context: Context,
     dao: ReceiptDao,
     file: File,
-    preferredPunch: PunchChoice? = null
+    preferredPunch: PunchChoice? = null,
+    isNightHabit: Boolean = false
 ): String {
     val text = withContext(Dispatchers.IO) {
         val image = InputImage.fromFilePath(context, Uri.fromFile(file))
@@ -60,7 +61,11 @@ internal suspend fun recognizeAndSave(
             recognizer.close()
         }
     }
-    val resolved = WorkStatsCalculator.resolveOcrReceipt(text, preferredPunch)
+    val resolved = WorkStatsCalculator.resolveOcrReceipt(
+        recognizedText = text,
+        preferredPunch = preferredPunch,
+        isNightHabit = isNightHabit
+    )
 
     dao.insert(
         Receipt(
@@ -76,6 +81,8 @@ internal suspend fun recognizeAndSave(
     )
 
     return when {
+        resolved.dateNeedsConfirmation ->
+            "Comprovante salvo — a data lida difere da data da captura. Revise antes de usar."
         resolved.workDate.isBlank() && resolved.workTime.isBlank() ->
             "Comprovante salvo — revise data e horário."
         resolved.workTime.isBlank() ->

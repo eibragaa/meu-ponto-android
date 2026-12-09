@@ -130,6 +130,34 @@ internal fun parseBetaVersionCode(tag: String): Long? {
 internal fun formatBetaVersionLabel(betaVersionCode: Long): String = "$betaVersionCode-beta"
 
 /**
+ * Limpa sintaxe Markdown crua das notas de release do GitHub para exibição limpa na UI Android.
+ */
+internal fun formatReleaseNotesForDisplay(raw: String): String {
+    if (raw.isBlank()) return ""
+    val lines = raw.lines()
+        .map { it.trimEnd() }
+        .filterNot { line ->
+            val trimmed = line.trim()
+            trimmed.startsWith("**Full Changelog**:", ignoreCase = true) ||
+                trimmed.startsWith("Full Changelog:", ignoreCase = true)
+        }
+        .map { line ->
+            var cleaned = line.trim()
+            cleaned = cleaned.replace(Regex("^#{1,6}\\s+"), "")
+            cleaned = cleaned.replace(Regex("^[*-]\\s+"), "• ")
+            cleaned = cleaned.replace("**", "")
+            cleaned = cleaned.replace("`", "")
+            cleaned
+        }
+    val collapsed = mutableListOf<String>()
+    for (line in lines) {
+        if (line.isBlank() && collapsed.lastOrNull().isNullOrBlank()) continue
+        collapsed.add(line)
+    }
+    return collapsed.joinToString("\n").trim()
+}
+
+/**
  * Resolve o rótulo de versão usado pelo coordenador para dispensa de banner, notas pendentes e
  * mensagem manual "já está na versão mais recente".
  */

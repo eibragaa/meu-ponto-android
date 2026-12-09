@@ -611,6 +611,32 @@ class WorkStatsCalculatorTest {
     }
 
     @Test
+    fun `ocr recupera horario quando HORA e separador quebram de linha`() {
+        val resolved = WorkStatsCalculator.resolveOcrReceipt(
+            recognizedText = "DATA: 07/12/2026\nHORA\n:06:56",
+            preferredPunch = PunchChoice.EXIT,
+            today = LocalDate.of(2026, 12, 7)
+        )
+
+        assertEquals("07/12/2026", resolved.workDate)
+        assertEquals("06:56", resolved.exitTime)
+        assertFalse(resolved.needsReview)
+    }
+
+    @Test
+    fun `ocr pede revisao quando data do cupom difere da captura por mais de um dia`() {
+        val resolved = WorkStatsCalculator.resolveOcrReceipt(
+            recognizedText = "DATA: 02/12/2026 HORA: 08:00",
+            preferredPunch = PunchChoice.ENTRY,
+            today = LocalDate.of(2026, 12, 7)
+        )
+
+        assertEquals("02/12/2026", resolved.workDate)
+        assertTrue(resolved.needsReview)
+        assertTrue(resolved.dateNeedsConfirmation)
+    }
+
+    @Test
     fun `ocr com ano curto de 2 digitos normaliza para 4 digitos`() {
         val text = "COMPROVANTE DATA 25/11/26 22:41"
         val resolved = WorkStatsCalculator.resolveOcrReceipt(
@@ -639,5 +665,74 @@ class WorkStatsCalculatorTest {
         assertEquals("22:41", resolved.entryTime)
         assertTrue(resolved.needsReview)
         assertTrue(resolved.usedTodayFallback)
+    }
+
+    @Test
+    fun `ocr recupera cupom termico com ruido de letras em DATA e quebra de linha em HORA`() {
+        val text = "NSR:000201206 D4TA: O8/12/2O26 H0RA\n:ZZ:4Z AD:R07W"
+        val resolved = WorkStatsCalculator.resolveOcrReceipt(
+            recognizedText = text,
+            preferredPunch = PunchChoice.ENTRY,
+            today = LocalDate.of(2026, 12, 9)
+        )
+
+        assertEquals("08/12/2026", resolved.workDate)
+        assertEquals("22:42", resolved.entryTime)
+        assertFalse(resolved.needsReview)
+        assertFalse(resolved.usedTodayFallback)
+    }
+
+    @Test
+    fun `ocr com habito noturno nao classifica batida da manha como entrada automaticamente`() {
+        val resolved = WorkStatsCalculator.resolveOcrReceipt(
+            recognizedText = "DATA: 09/12/2026 HORA\n:06:58",
+            preferredPunch = PunchChoice.ENTRY,
+            today = LocalDate.of(2026, 12, 9),
+            nowTime = LocalTime.of(8, 15),
+            isNightHabit = true
+        )
+
+        assertEquals("09/12/2026", resolved.workDate)
+        assertEquals("06:58", resolved.workTime)
+        assertNull(resolved.entryTime)
+        assertNull(resolved.exitTime)
+        assertTrue(resolved.needsReview)
+    }
+
+    @Test
+    fun `horario sem tipo na manha seguinte fecha turno noturno com entrada aberta do dia anterior`() {
+        val days = WorkStatsCalculator.dayStats(
+            listOf(
+                receipt(date = "08/12/2026", entry = "22:42"),
+                receipt(date = "09/12/2026", workTime = "06:58", needsReview = true)
+            )
+        )
+
+        assertEquals(496, days.getValue("08/12/2026").minutes)
+        assertFalse(days.getValue("08/12/2026").pending)
+        assertFalse(days.getValue("09/12/2026").pending)
+        assertEquals("06:58", days.getValue("08/12/2026").exitTime)
+        assertTrue(days.getValue("08/12/2026").exitCrossesMidnight)
+    }
+
+    @Test
+    fun `resumo do periodo conta pendencias estruturais do dia da mesma forma que receiptsNeedingReview`() {
+        val settings = PayrollSettings(
+            periodStart = LocalDate.of(2026, 11, 5),
+            periodEnd = LocalDate.of(2026, 12, 5)
+        )
+        val receipts = listOf(
+            receipt(date = "02/12/2026", entry = "08:00"),
+            receipt(date = "03/12/2026", exit = "09:00")
+        )
+
+        val stats = WorkStatsCalculator.periodStats(
+            receipts = receipts,
+            settings = settings,
+            today = LocalDate.of(2026, 12, 9)
+        )
+
+        assertEquals(2, WorkStatsCalculator.receiptsNeedingReview(receipts).size)
+        assertEquals(2, stats.pendingReceipts)
     }
 }

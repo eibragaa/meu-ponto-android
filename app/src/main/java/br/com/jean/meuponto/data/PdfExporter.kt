@@ -10,6 +10,9 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import br.com.jean.meuponto.domain.CltDayRow
+import br.com.jean.meuponto.domain.CltPeriodSummary
+import br.com.jean.meuponto.domain.CltTimesheetCalculator
 import br.com.jean.meuponto.domain.DayOccurrence
 import br.com.jean.meuponto.domain.Journey
 import br.com.jean.meuponto.domain.PayrollSettings
@@ -108,10 +111,11 @@ internal fun shareAsPdf(context: Context, receipts: List<Receipt>) {
 }
 
 /**
- * Gera e compartilha o Espelho de Ponto Folha Mensal consolidado em tabela padrão A4 (formato CLT).
+ * Gera e compartilha o Espelho de Conferência Pessoal em tabela padrão A4 (grade completa do período).
  *
- * Contém colunas: Data, Dia da Semana, Entrada 1, Saída 1, Entrada 2, Saída 2, Total do Dia e
- * Ocorrência/Saldo, com cabeçalho de apuração e campo formal para assinatura do trabalhador.
+ * Contém todos os dias do período (inclusive folgas/fins de semana), colunas de Entrada/Saída,
+ * Líquido, H. Extras, Faltas/Atrasos e Observações, quadro de totalizadores no rodapé (incluindo
+ * Adicional Noturno e Hora Noturna Reduzida 52m30s) e aviso legal de conferência particular.
  */
 internal fun shareTimesheetPdf(
     context: Context,
@@ -120,48 +124,24 @@ internal fun shareTimesheetPdf(
 ) {
     if (receipts.isEmpty()) return
     try {
+        val effectiveSettings = payrollSettings ?: PayrollSettings()
+        val summary = CltTimesheetCalculator.buildPeriodSummary(receipts, effectiveSettings)
         val pdf = PdfDocument()
         val pageWidth = 1200
         val pageHeight = 1697
         val marginX = 48f
-        val marginY = 48f
+        val marginY = 44f
         val contentWidth = pageWidth - (marginX * 2)
 
-        // Agrupa comprovantes por dia, respeitando o período de apuração quando configurado.
-        val periodStartDate = payrollSettings?.periodStart
-        val periodEndDate = payrollSettings?.periodEnd
-        val scopedReceipts = if (periodStartDate != null && periodEndDate != null) {
-            receipts.filter { receipt ->
-                val day = WorkStatsCalculator.parseWorkDate(receipt.workDate)
-                day == null || (!day.isBefore(periodStartDate) && !day.isAfter(periodEndDate))
-            }
-        } else {
-            receipts
-        }
-        val journeyMap = WorkStatsCalculator.journeys(scopedReceipts)
-        val dayStatsMap = WorkStatsCalculator.dayStats(scopedReceipts)
+        val dateFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+        val periodStartStr = summary.periodStart.format(dateFmt)
+        val periodEndStr = summary.periodEnd.format(dateFmt)
 
-        // Determina datas do período ordenadas
-        val sortedDates = journeyMap.keys
-            .filter { it.isNotBlank() && it != "Revisar" }
-            .mapNotNull { WorkStatsCalculator.parseWorkDate(it) }
-            .sorted()
-
-        val periodStartStr = payrollSettings?.periodStart?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-            ?: sortedDates.firstOrNull()?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-            ?: "Início"
-        val periodEndStr = payrollSettings?.periodEnd?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-            ?: sortedDates.lastOrNull()?.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-            ?: "Fim"
-
-        val totalMinutesWorked = dayStatsMap.values.sumOf { it.minutes }
-        val daysWithWork = dayStatsMap.values.count { it.minutes > 0 }
-
-        val rowsPerPage = 28
-        val chunks = if (sortedDates.isEmpty()) listOf(emptyList()) else sortedDates.chunked(rowsPerPage)
+        val rowsPerPage = 31
+        val chunks = if (summary.rows.isEmpty()) listOf(emptyList()) else summary.rows.chunked(rowsPerPage)
         val totalPages = chunks.size
 
-        chunks.forEachIndexed { pageIndex, pageDates ->
+        chunks.forEachIndexed { pageIndex, pageRows ->
             val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
             val page = pdf.startPage(pageInfo)
             val canvas = page.canvas
@@ -169,7 +149,6 @@ internal fun shareTimesheetPdf(
 
             var currentY = marginY
 
-            // Cabeçalho da Folha (apenas na página 1 de forma expandida)
             if (pageIndex == 0) {
                 currentY = drawTimesheetHeader(
                     canvas = canvas,
@@ -178,56 +157,49 @@ internal fun shareTimesheetPdf(
                     width = contentWidth,
                     periodStart = periodStartStr,
                     periodEnd = periodEndStr,
-                    totalDays = daysWithWork,
-                    totalMinutes = totalMinutesWorked,
-                    expectedDailyMinutes = payrollSettings?.expectedDailyMinutes
+                    summary = summary,
+                    settings = effectiveSettings
                 )
             } else {
                 val miniHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = android.graphics.Color.DKGRAY
-                    textSize = 20f
+                    textSize = 18f
                     typeface = Typeface.create("sans-serif", Typeface.BOLD)
                 }
-                canvas.drawText("MEU PONTO • ESPELHO DE PONTO (Continuação)", marginX, currentY + 24f, miniHeaderPaint)
-                currentY += 44f
+                canvas.drawText("MEU PONTO • ESPELHO DE CONFERÊNCIA PESSOAL (Continuação)", marginX, currentY + 22f, miniHeaderPaint)
+                currentY += 38f
             }
 
-            // Tabela de Batidas
             currentY = drawTimesheetTable(
                 canvas = canvas,
                 left = marginX,
                 top = currentY,
                 width = contentWidth,
-                dates = pageDates,
-                journeyMap = journeyMap,
-                dayStatsMap = dayStatsMap,
-                expectedDailyMinutes = payrollSettings?.expectedDailyMinutes
+                rows = pageRows
             )
 
-            // Rodapé com assinatura e observações na última página
             if (pageIndex == totalPages - 1) {
                 drawTimesheetFooter(
                     canvas = canvas,
                     left = marginX,
                     bottom = pageHeight - marginY,
                     width = contentWidth,
-                    totalMinutes = totalMinutesWorked
+                    summary = summary
                 )
             }
 
-            // Numeração de página
             val pageNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.GRAY
-                textSize = 14f
+                textSize = 13f
                 textAlign = Paint.Align.RIGHT
             }
-            canvas.drawText("Página ${pageIndex + 1} de $totalPages", pageWidth - marginX, pageHeight - 20f, pageNumPaint)
+            canvas.drawText("Página ${pageIndex + 1} de $totalPages", pageWidth - marginX, pageHeight - 18f, pageNumPaint)
 
             pdf.finishPage(page)
         }
 
         val outDir = File(context.cacheDir, "shared").apply { mkdirs() }
-        val fileName = "espelho_ponto_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.pdf"
+        val fileName = "espelho_conferencia_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.pdf"
         val outFile = File(outDir, fileName)
         try {
             outFile.outputStream().use { pdf.writeTo(it) }
@@ -235,9 +207,51 @@ internal fun shareTimesheetPdf(
             pdf.close()
         }
 
-        dispatchPdfShare(context, outFile, "Compartilhar Espelho de Ponto")
+        dispatchFileShare(context, outFile, "application/pdf", "Compartilhar Espelho de Conferência")
     } catch (error: Exception) {
-        Toast.makeText(context, "Falha ao gerar espelho de ponto", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "Falha ao gerar espelho de conferência", Toast.LENGTH_LONG).show()
+    }
+}
+
+/**
+ * Exporta o espelho CLT do período em CSV (compatível com Excel / Google Sheets).
+ */
+internal fun shareTimesheetCsv(
+    context: Context,
+    receipts: List<Receipt>,
+    payrollSettings: PayrollSettings? = null
+) {
+    if (receipts.isEmpty()) return
+    try {
+        val summary = CltTimesheetCalculator.buildPeriodSummary(receipts, payrollSettings ?: PayrollSettings())
+        val dowFmt = DateTimeFormatter.ofPattern("EEE", Locale.forLanguageTag("pt-BR"))
+        val sb = StringBuilder()
+        sb.append('\uFEFF') // BOM UTF-8 para abrir com acentos no Excel
+        sb.appendLine("Data;Dia;Entrada 1;Saida 1;Entrada 2;Saida 2;Liquido;H. Extras;Faltas/Atrasos;Horas Noturnas;Reducao Noturna (52m30s);Observacoes")
+        summary.rows.forEach { row ->
+            val dow = row.date.format(dowFmt).replace(".", "").replaceFirstChar { it.uppercase() }
+            val e1 = row.punches.getOrNull(0).orEmpty()
+            val s1 = row.punches.getOrNull(1).orEmpty()
+            val e2 = row.punches.getOrNull(2).orEmpty()
+            val s2 = row.punches.getOrNull(3).orEmpty()
+            val net = if (row.netMinutes > 0) formatMinutes(row.netMinutes) else ""
+            val ot = if (row.overtimeMinutes > 0) formatMinutes(row.overtimeMinutes) else ""
+            val sh = if (row.shortfallMinutes > 0) formatMinutes(row.shortfallMinutes) else ""
+            val night = if (row.nightClockMinutes > 0) formatMinutes(row.nightClockMinutes) else ""
+            val red = if (row.nightReductionMinutes > 0) formatMinutes(row.nightReductionMinutes) else ""
+            val obs = row.note.replace(";", ",")
+            sb.appendLine("${row.dateText};$dow;$e1;$s1;$e2;$s2;$net;$ot;$sh;$night;$red;$obs")
+        }
+        sb.appendLine()
+        sb.appendLine("TOTAL;;;;;;${formatMinutes(summary.totalNetMinutes)};${formatMinutes(summary.totalOvertimeMinutes)};${formatMinutes(summary.totalShortfallMinutes)};${formatMinutes(summary.totalNightClockMinutes)};${formatMinutes(summary.totalNightReductionMinutes)};Conferencia pessoal - nao substitui REP oficial")
+
+        val outDir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val fileName = "espelho_conferencia_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.csv"
+        val outFile = File(outDir, fileName)
+        outFile.writeText(sb.toString(), Charsets.UTF_8)
+        dispatchFileShare(context, outFile, "text/csv", "Exportar Espelho (CSV)")
+    } catch (error: Exception) {
+        Toast.makeText(context, "Falha ao exportar CSV", Toast.LENGTH_LONG).show()
     }
 }
 
@@ -248,9 +262,8 @@ private fun drawTimesheetHeader(
     width: Float,
     periodStart: String,
     periodEnd: String,
-    totalDays: Int,
-    totalMinutes: Int,
-    expectedDailyMinutes: Int?
+    summary: CltPeriodSummary,
+    settings: PayrollSettings
 ): Float {
     val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(248, 250, 252)
@@ -263,54 +276,55 @@ private fun drawTimesheetHeader(
     }
     val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(15, 23, 42)
-        textSize = 28f
+        textSize = 26f
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
     val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(13, 140, 70)
-        textSize = 16f
+        textSize = 15f
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
     val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(100, 116, 139)
-        textSize = 15f
+        textSize = 14f
     }
     val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(15, 23, 42)
-        textSize = 16f
+        textSize = 15f
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
 
-    val headerHeight = 150f
+    val hasShiftLabel = settings.shiftLabel.isNotBlank()
+    val headerHeight = if (hasShiftLabel) 154f else 132f
     val rect = RectF(left, top, left + width, top + headerHeight)
-    canvas.drawRoundRect(rect, 16f, 16f, boxPaint)
-    canvas.drawRoundRect(rect, 16f, 16f, borderPaint)
+    canvas.drawRoundRect(rect, 14f, 14f, boxPaint)
+    canvas.drawRoundRect(rect, 14f, 14f, borderPaint)
 
-    canvas.drawText("MEU PONTO • REGISTRO ELETRÔNICO INDIVIDUAL", left + 24f, top + 34f, brandPaint)
-    canvas.drawText("Espelho de Ponto • Folha Mensal", left + 24f, top + 70f, titlePaint)
+    canvas.drawText("MEU PONTO • CONFERÊNCIA PESSOAL DE JORNADA", left + 22f, top + 30f, brandPaint)
+    canvas.drawText("Espelho de Conferência • Folha Mensal", left + 22f, top + 62f, titlePaint)
 
-    val metaInfoY = top + 115f
-    canvas.drawText("Período:", left + 24f, metaInfoY, labelPaint)
-    canvas.drawText("$periodStart a $periodEnd", left + 85f, metaInfoY, valuePaint)
+    var metaY = top + 98f
+    canvas.drawText("Período:", left + 22f, metaY, labelPaint)
+    canvas.drawText("$periodStart a $periodEnd", left + 82f, metaY, valuePaint)
 
-    canvas.drawText("Dias com ponto:", left + 360f, metaInfoY, labelPaint)
-    canvas.drawText("$totalDays dias", left + 475f, metaInfoY, valuePaint)
+    canvas.drawText("Dias trabalhados:", left + 330f, metaY, labelPaint)
+    canvas.drawText("${summary.daysWithWork} dias", left + 450f, metaY, valuePaint)
 
-    canvas.drawText("Total apurado:", left + 620f, metaInfoY, labelPaint)
-    canvas.drawText(formatMinutes(totalMinutes), left + 725f, metaInfoY, valuePaint)
+    canvas.drawText("Total líquido:", left + 560f, metaY, labelPaint)
+    canvas.drawText(formatMinutes(summary.totalNetMinutes), left + 655f, metaY, valuePaint)
 
-    if (expectedDailyMinutes != null && expectedDailyMinutes > 0) {
-        val expectedTotal = totalDays * expectedDailyMinutes
-        val balance = totalMinutes - expectedTotal
-        val sign = if (balance >= 0) "+" else ""
-        canvas.drawText("Saldo do período:", left + 860f, metaInfoY, labelPaint)
-        val balancePaint = Paint(valuePaint).apply {
-            color = if (balance >= 0) android.graphics.Color.rgb(13, 140, 70) else android.graphics.Color.rgb(220, 38, 38)
-        }
-        canvas.drawText("$sign${formatMinutes(balance)}", left + 985f, metaInfoY, balancePaint)
+    if (settings.autoBreakMinutes > 0) {
+        canvas.drawText("Int. auto:", left + 785f, metaY, labelPaint)
+        canvas.drawText("${settings.autoBreakMinutes} min", left + 850f, metaY, valuePaint)
     }
 
-    return top + headerHeight + 20f
+    if (hasShiftLabel) {
+        metaY += 28f
+        canvas.drawText("Turno de referência:", left + 22f, metaY, labelPaint)
+        canvas.drawText(settings.shiftLabel.take(65), left + 162f, metaY, valuePaint)
+    }
+
+    return top + headerHeight + 14f
 }
 
 private fun drawTimesheetTable(
@@ -318,80 +332,56 @@ private fun drawTimesheetTable(
     left: Float,
     top: Float,
     width: Float,
-    dates: List<LocalDate>,
-    journeyMap: Map<String, List<Journey>>,
-    dayStatsMap: Map<String, br.com.jean.meuponto.domain.WorkDayStats>,
-    expectedDailyMinutes: Int?
+    rows: List<CltDayRow>
 ): Float {
-    val colWidths = floatArrayOf(130f, 90f, 115f, 115f, 115f, 115f, 130f, width - (130f + 90f + 460f + 130f))
-    val rowHeight = 36f
+    val colWidths = floatArrayOf(112f, 92f, 92f, 92f, 92f, 100f, 96f, 110f, width - 786f)
+    val rowHeight = 32f
 
     val headerBgPaint = Paint().apply { color = android.graphics.Color.rgb(241, 245, 249) }
     val headerTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(51, 65, 85)
-        textSize = 15f
+        textSize = 14f
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
     val gridPaint = Paint().apply {
         color = android.graphics.Color.rgb(226, 232, 240)
-        strokeWidth = 1.2f
+        strokeWidth = 1.1f
     }
     val cellTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(30, 41, 59)
-        textSize = 15f
+        textSize = 14f
     }
     val cellBoldTextPaint = Paint(cellTextPaint).apply {
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
 
-    // Linha do cabeçalho
     canvas.drawRect(left, top, left + width, top + rowHeight, headerBgPaint)
     canvas.drawLine(left, top + rowHeight, left + width, top + rowHeight, gridPaint)
 
-    val headers = arrayOf("Data", "Semana", "Entr. 1", "Saída 1", "Entr. 2", "Saída 2", "Total", "Observações")
+    val headers = arrayOf("Dia", "Entr. 1", "Saída 1", "Entr. 2", "Saída 2", "Líquido", "H. Extras", "Faltas/Atr.", "Observações")
     var colX = left
     headers.forEachIndexed { i, title ->
-        canvas.drawText(title, colX + 10f, top + 24f, headerTextPaint)
+        canvas.drawText(title, colX + 8f, top + 21f, headerTextPaint)
         colX += colWidths[i]
     }
 
     var currentY = top + rowHeight
+    val shortDayFmt = DateTimeFormatter.ofPattern("dd", Locale.forLanguageTag("pt-BR"))
+    val dowFmt = DateTimeFormatter.ofPattern("EEE", Locale.forLanguageTag("pt-BR"))
 
-    val dayFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
-    val dowFormatter = DateTimeFormatter.ofPattern("EEE", Locale("pt", "BR"))
+    rows.forEachIndexed { rowIndex, row ->
+        val dayNum = row.date.format(shortDayFmt)
+        val dow = row.date.format(dowFmt).replace(".", "").replaceFirstChar { it.uppercase() }
+        val dayLabel = "$dayNum $dow"
 
-    dates.forEachIndexed { rowIndex, date ->
-        val dateStr = date.format(dayFormatter)
-        val dowStr = date.format(dowFormatter).replace(".", "").replaceFirstChar { it.uppercase() }
-        val journeys = journeyMap[dateStr].orEmpty()
-        val stats = dayStatsMap[dateStr]
+        val e1 = row.punches.getOrNull(0) ?: ""
+        val s1 = row.punches.getOrNull(1) ?: ""
+        val e2 = row.punches.getOrNull(2) ?: ""
+        val s2 = row.punches.getOrNull(3) ?: ""
+        val netStr = if (row.netMinutes > 0) formatMinutes(row.netMinutes) else ""
+        val otStr = if (row.overtimeMinutes > 0) formatMinutes(row.overtimeMinutes) else ""
+        val shStr = if (row.shortfallMinutes > 0) formatMinutes(row.shortfallMinutes) else ""
 
-        // Coleta até 4 batidas nos turnos do dia
-        val punches = mutableListOf<String>()
-        journeys.forEach { j ->
-            j.entryTime?.let { punches.add(it) }
-            j.exitTime?.let { punches.add(it) }
-        }
-
-        val e1 = punches.getOrNull(0) ?: "—"
-        val s1 = punches.getOrNull(1) ?: "—"
-        val e2 = punches.getOrNull(2) ?: "—"
-        val s2 = punches.getOrNull(3) ?: "—"
-        val totalMinutes = stats?.minutes ?: 0
-        val totalStr = if (totalMinutes > 0) formatMinutes(totalMinutes) else "—"
-
-        val occurrences = stats?.occurrences.orEmpty()
-        val obs = when {
-            occurrences.contains(DayOccurrence.MEDICAL_LEAVE) -> "Atestado Médico"
-            occurrences.contains(DayOccurrence.DAY_OFF) -> "Folga / DSR"
-            occurrences.contains(DayOccurrence.ABSENCE) -> "Falta"
-            occurrences.contains(DayOccurrence.FORGOT_PUNCH) -> "Esquecimento de batida"
-            stats?.issues?.isNotEmpty() == true -> "Pendente de revisão"
-            totalMinutes == 0 -> "Sem expediente"
-            else -> "Normal"
-        }
-
-        // Fundo zebrado sutil
         if (rowIndex % 2 == 1) {
             val zebraPaint = Paint().apply { color = android.graphics.Color.rgb(248, 250, 252) }
             canvas.drawRect(left, currentY, left + width, currentY + rowHeight, zebraPaint)
@@ -399,17 +389,19 @@ private fun drawTimesheetTable(
         canvas.drawLine(left, currentY + rowHeight, left + width, currentY + rowHeight, gridPaint)
 
         var cellX = left
-        val values = arrayOf(dateStr, dowStr, e1, s1, e2, s2, totalStr, obs)
+        val values = arrayOf(dayLabel, e1, s1, e2, s2, netStr, otStr, shStr, row.note.take(28))
         values.forEachIndexed { colIdx, text ->
-            val paint = if (colIdx == 0 || colIdx == 6) cellBoldTextPaint else cellTextPaint
-            canvas.drawText(text, cellX + 10f, currentY + 23f, paint)
+            if (text.isNotEmpty()) {
+                val paint = if (colIdx == 0 || colIdx == 5) cellBoldTextPaint else cellTextPaint
+                canvas.drawText(text, cellX + 8f, currentY + 21f, paint)
+            }
             cellX += colWidths[colIdx]
         }
 
         currentY += rowHeight
     }
 
-    return currentY + 20f
+    return currentY + 14f
 }
 
 private fun drawTimesheetFooter(
@@ -417,31 +409,68 @@ private fun drawTimesheetFooter(
     left: Float,
     bottom: Float,
     width: Float,
-    totalMinutes: Int
+    summary: CltPeriodSummary
 ) {
-    val signatureY = bottom - 70f
-    val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.rgb(100, 116, 139)
+    val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(248, 250, 252)
+        style = Paint.Style.FILL
+    }
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(203, 213, 225)
+        style = Paint.Style.STROKE
         strokeWidth = 1.5f
     }
-    val sigLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(71, 85, 105)
+        textSize = 14f
+    }
+    val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(15, 23, 42)
         textSize = 15f
-        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
     val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.rgb(148, 163, 184)
+        color = android.graphics.Color.rgb(100, 116, 139)
         textSize = 13f
         textAlign = Paint.Align.CENTER
     }
 
-    val sigWidth = 420f
-    val sigLeft = left + (width - sigWidth) / 2f
-    val sigCenterX = left + width / 2f
+    val boxTop = bottom - 150f
+    val boxHeight = 82f
+    val rect = RectF(left, boxTop, left + width, boxTop + boxHeight)
+    canvas.drawRoundRect(rect, 12f, 12f, boxPaint)
+    canvas.drawRoundRect(rect, 12f, 12f, borderPaint)
 
-    canvas.drawLine(sigLeft, signatureY, sigLeft + sigWidth, signatureY, linePaint)
-    canvas.drawText("Assinatura do Trabalhador / Empregado", sigCenterX, signatureY + 22f, sigLabelPaint)
-    canvas.drawText("Reconheço a exatidão das datas e horários registrados neste espelho de ponto.", sigCenterX, signatureY + 42f, notePaint)
+    val row1Y = boxTop + 30f
+    val row2Y = boxTop + 60f
+    canvas.drawText("Total líquido:", left + 20f, row1Y, labelPaint)
+    canvas.drawText(formatMinutes(summary.totalNetMinutes), left + 125f, row1Y, valuePaint)
+
+    canvas.drawText("H. Extras:", left + 280f, row1Y, labelPaint)
+    canvas.drawText(formatMinutes(summary.totalOvertimeMinutes), left + 358f, row1Y, valuePaint)
+
+    canvas.drawText("Faltas/Atrasos:", left + 510f, row1Y, labelPaint)
+    canvas.drawText(formatMinutes(summary.totalShortfallMinutes), left + 628f, row1Y, valuePaint)
+
+    canvas.drawText("Horas Noturnas (22h–05h):", left + 20f, row2Y, labelPaint)
+    canvas.drawText(formatMinutes(summary.totalNightClockMinutes), left + 205f, row2Y, valuePaint)
+
+    canvas.drawText("Redução Noturna (52m30s):", left + 360f, row2Y, labelPaint)
+    canvas.drawText(formatMinutes(summary.totalNightReductionMinutes), left + 555f, row2Y, valuePaint)
+
+    val centerX = left + width / 2f
+    canvas.drawText(
+        "Documento particular para conferência pessoal — não substitui o REP oficial do empregador (Portaria MTP nº 671/2021).",
+        centerX,
+        bottom - 36f,
+        notePaint
+    )
+    canvas.drawText(
+        "Gerado localmente pelo aplicativo Meu Ponto sem assinatura digital ICP-Brasil. Revise sempre as batidas lidas por OCR.",
+        centerX,
+        bottom - 18f,
+        notePaint
+    )
 }
 
 private fun createManualReceiptBitmap(receipt: Receipt): Bitmap {
@@ -505,15 +534,19 @@ private fun createManualReceiptBitmap(receipt: Receipt): Bitmap {
         color = android.graphics.Color.rgb(148, 163, 184)
         textSize = 15f
     }
-    canvas.drawText("Autenticação e integridade mantidas localmente pelo app Meu Ponto.", 44f, 395f, footerPaint)
+    canvas.drawText("Registro particular para conferência — não substitui o REP oficial (Portaria 671).", 44f, 395f, footerPaint)
 
     return bitmap
 }
 
 private fun dispatchPdfShare(context: Context, file: File, title: String) {
+    dispatchFileShare(context, file, "application/pdf", title)
+}
+
+private fun dispatchFileShare(context: Context, file: File, mimeType: String, title: String) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
     val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-        type = "application/pdf"
+        type = mimeType
         putExtra(android.content.Intent.EXTRA_STREAM, uri)
         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }

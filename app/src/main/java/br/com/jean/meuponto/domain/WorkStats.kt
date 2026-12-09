@@ -82,7 +82,8 @@ data class ResolvedOcrReceipt(
     val entryTime: String?,
     val exitTime: String?,
     val needsReview: Boolean,
-    val usedTodayFallback: Boolean
+    val usedTodayFallback: Boolean,
+    val dateNeedsConfirmation: Boolean = false
 )
 
 /**
@@ -107,21 +108,79 @@ object WorkStatsCalculator {
     private val timeFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT)
     private val explicitDatePattern =
-        Regex("(?i)\\bDATA[:.\\s]*(\\d{2})[./\\s|-]+(\\d{2})[./\\s|-]+(\\d{2}|\\d{4})\\b")
+        Regex("(?i)\\bD[A4]T[A4][:.\\s]*([0-9OolIDQ|ZzSsGB]{2})\\s*[./|\\s-]+\\s*([0-9OolIDQ|ZzSsGB]{2})\\s*[./|\\s-]+\\s*([0-9OolIDQ|ZzSsGB]{2}|[0-9OolIDQ|ZzSsGB]{4})\\b")
     private val generalDatePattern =
-        Regex("\\b(\\d{2})[./-](\\d{2})[./-](\\d{2}|\\d{4})\\b")
+        Regex("\\b([0-9OolIDQ|ZzSsGB]{2})\\s*[./|-]\\s*([0-9OolIDQ|ZzSsGB]{2})\\s*[./|-]\\s*([0-9OolIDQ|ZzSsGB]{2}|[0-9OolIDQ|ZzSsGB]{4})\\b")
+    private val explicitHourPattern =
+        Regex("(?i)\\bH[O0Q]R[A4]\\s*[:.;]?\\s*[:.;]?\\s*([0-2OolIDQ|Zz][0-9OolIDQ|ZzSsGB])\\s*[:.;]\\s*([0-5OolIDQ|ZzSs][0-9OolIDQ|ZzSsGB])\\b")
     private val timePattern = Regex("\\b([01]?\\d|2[0-3]):([0-5]\\d)\\b")
+    private val looseTimePattern =
+        Regex("(?<![0-9A-Za-z])([0-2OolIDQ|Zz][0-9OolIDQ|ZzSsGB]|[0-9])\\s*[:;.]\\s*([0-5OolIDQ|ZzSs][0-9OolIDQ|ZzSsGB])(?![0-9A-Za-z])")
+
+    private fun fixThermalDigits(raw: String): String = raw
+        .replace('O', '0')
+        .replace('o', '0')
+        .replace('D', '0')
+        .replace('Q', '0')
+        .replace('I', '1')
+        .replace('l', '1')
+        .replace('|', '1')
+        .replace('Z', '2')
+        .replace('z', '2')
+        .replace('S', '5')
+        .replace('s', '5')
+        .replace('G', '6')
+        .replace('B', '8')
 
     fun normalizeWorkDate(value: String): String? {
-        val match = explicitDatePattern.find(value) ?: generalDatePattern.find(value) ?: return null
-        val day = match.groupValues[1]
-        val month = match.groupValues[2]
-        var year = match.groupValues[3]
-        if (year.length == 2) {
-            year = "20$year"
+        fun MatchResult.toValidDate(): String? {
+            val day = fixThermalDigits(groupValues[1])
+            val month = fixThermalDigits(groupValues[2])
+            var year = fixThermalDigits(groupValues[3])
+            if (year.length == 2) {
+                year = "20$year"
+            }
+            val normalized = "$day/$month/$year"
+            return normalized.takeIf { parseWorkDate(it) != null }
         }
-        val normalized = "$day/$month/$year"
-        return normalized.takeIf { parseWorkDate(it) != null }
+        return explicitDatePattern.findAll(value).firstNotNullOfOrNull { it.toValidDate() }
+            ?: generalDatePattern.findAll(value).firstNotNullOfOrNull { it.toValidDate() }
+    }
+
+    internal fun extractClockTimes(recognizedText: String): List<String> {
+        // Cupons térmicos costumam quebrar o campo após HORA e deixar o separador antes do valor.
+        val normalizedText = recognizedText
+            .replace(Regex("(?i)\\bH[O0Q]R[A4]\\s*[:.;]?\\s*\\r?\\n\\s*[:.;]\\s*"), "HORA ")
+            .replace(Regex("(?i)\\bH[O0Q]R[A4]\\s*\\r?\\n\\s*"), "HORA ")
+        val explicit = explicitHourPattern.findAll(normalizedText)
+            .mapNotNull { match ->
+                val h = fixThermalDigits(match.groupValues[1]).toIntOrNull()
+                val m = fixThermalDigits(match.groupValues[2]).toIntOrNull()
+                if (h != null && m != null && h in 0..23 && m in 0..59) {
+                    "%02d:%02d".format(h, m)
+                } else {
+                    null
+                }
+            }
+            .toList()
+        if (explicit.isNotEmpty()) return explicit
+
+        val strict = timePattern.findAll(normalizedText)
+            .mapNotNull { normalizeClockTime(it.value) }
+            .toList()
+        if (strict.isNotEmpty()) return strict
+
+        return looseTimePattern.findAll(normalizedText)
+            .mapNotNull { match ->
+                val h = fixThermalDigits(match.groupValues[1]).toIntOrNull()
+                val m = fixThermalDigits(match.groupValues[2]).toIntOrNull()
+                if (h != null && m != null && h in 0..23 && m in 0..59) {
+                    "%02d:%02d".format(h, m)
+                } else {
+                    null
+                }
+            }
+            .toList()
     }
 
     fun normalizeClockTime(value: String): String? {
@@ -237,16 +296,22 @@ object WorkStatsCalculator {
         recognizedText: String,
         preferredPunch: PunchChoice? = null,
         today: LocalDate = LocalDate.now(),
-        nowTime: LocalTime = LocalTime.now()
+        nowTime: LocalTime = LocalTime.now(),
+        isNightHabit: Boolean = false
     ): ResolvedOcrReceipt {
         val recognizedDate = normalizeWorkDate(recognizedText)
-        val times = timePattern.findAll(recognizedText)
-            .mapNotNull { normalizeClockTime(it.value) }
-            .toList()
+        val dateNeedsConfirmation = recognizedDate?.let { parsed ->
+            parseWorkDate(parsed)?.let { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(today, it)) > 1 } ?: false
+        } ?: false
+        val times = extractClockTimes(recognizedText)
         val punches = ocrPunches(times)
         var entry = punches.entry
         var exit = punches.exit
-        if (times.size == 1 && preferredPunch != null) {
+        val morningExitConflict = times.size == 1 &&
+            preferredPunch == PunchChoice.ENTRY &&
+            isNightHabit &&
+            (parseClockTime(times[0])?.hour?.let { it in 0..10 } == true)
+        if (times.size == 1 && preferredPunch != null && !morningExitConflict) {
             when (preferredPunch) {
                 PunchChoice.ENTRY -> entry = times[0]
                 PunchChoice.EXIT -> exit = times[0]
@@ -256,7 +321,7 @@ object WorkStatsCalculator {
         val usedTodayFallback = recognizedDate == null && times.isNotEmpty()
         val effectiveDate = recognizedDate ?: if (usedTodayFallback) today.format(dateFormatter) else ""
         val hasTypedPunch = times.size >= 2 ||
-            (times.size == 1 && (preferredPunch == PunchChoice.ENTRY || preferredPunch == PunchChoice.EXIT))
+            (times.size == 1 && !morningExitConflict && (preferredPunch == PunchChoice.ENTRY || preferredPunch == PunchChoice.EXIT))
 
         // Se a data dependeu do fallback de hoje mas o horário lido destoa da jornada em curso
         // (ex.: batida noturna >= 20h lida durante a manhã, ou defasagem superior a 4h),
@@ -271,14 +336,15 @@ object WorkStatsCalculator {
             }
         }
 
-        val needsReview = effectiveDate.isBlank() || !hasTypedPunch || fallbackNeedsConfirmation
+        val needsReview = effectiveDate.isBlank() || !hasTypedPunch || fallbackNeedsConfirmation || dateNeedsConfirmation
         return ResolvedOcrReceipt(
             workDate = effectiveDate,
             workTime = punches.workTime,
             entryTime = entry,
             exitTime = exit,
             needsReview = needsReview,
-            usedTodayFallback = usedTodayFallback
+            usedTodayFallback = usedTodayFallback,
+            dateNeedsConfirmation = dateNeedsConfirmation
         )
     }
 
@@ -303,11 +369,9 @@ object WorkStatsCalculator {
         val daysWithRecords = periodDays.values.count { it.receiptCount > 0 }
         val incompleteDays = periodDays.values.count { it.pending }
         val completeDays = periodDays.values.count { !it.pending && it.minutes > 0 }
-        val pendingReceipts = receipts.count { receipt ->
-            receipt.needsReview && (
-                receipt.workDate.isBlank() ||
-                    parseWorkDate(receipt.workDate)?.let { !it.isBefore(start) && !it.isAfter(end) } == true
-                )
+        val pendingReceipts = receiptsNeedingReview(receipts).count { receipt ->
+            receipt.workDate.isBlank() ||
+                (validRange && parseWorkDate(receipt.workDate)?.let { !it.isBefore(start) && !it.isAfter(end) } == true)
         }
         val averageMinutes = if (daysWithRecords > 0) totalMinutes / daysWithRecords else 0
 

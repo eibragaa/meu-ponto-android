@@ -73,6 +73,14 @@ fun PayrollSettingsSheet(
                 ?: "8"
         )
     }
+    var autoBreakText by remember(settings) {
+        mutableStateOf(if (settings.autoBreakMinutes > 0) settings.autoBreakMinutes.toString() else "")
+    }
+    var toleranceText by remember(settings) {
+        mutableStateOf(settings.dailyToleranceMinutes.toString())
+    }
+    var nightExtensionAfter5am by remember(settings) { mutableStateOf(settings.nightExtensionAfter5am) }
+    var shiftLabel by remember(settings) { mutableStateOf(settings.shiftLabel) }
 
     val valid = start?.let { startDate -> end?.let { endDate -> !endDate.isBefore(startDate) } } ?: false
     val expectedMinutes = if (expectedEnabled) {
@@ -81,6 +89,8 @@ fun PayrollSettingsSheet(
         null
     }
     val expectedValid = !expectedEnabled || expectedMinutes != null
+    val autoBreakMinutes = autoBreakText.toIntOrNull()?.coerceIn(0, 180) ?: 0
+    val toleranceMinutes = toleranceText.toIntOrNull()?.coerceIn(0, 60) ?: 10
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.background) {
         Column(
@@ -212,6 +222,73 @@ fun PayrollSettingsSheet(
                 )
             }
 
+            HorizontalDivider()
+
+            Text(
+                "Conferência CLT e turno noturno",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            OutlinedTextField(
+                value = autoBreakText,
+                onValueChange = { autoBreakText = it.filter { char -> char.isDigit() }.take(3) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Intervalo pré-assinalado (min)") },
+                placeholder = { Text("0 (desativado) ou 60") },
+                supportingText = {
+                    Text("Descontado automaticamente em turnos acima de 6h com apenas 2 batidas.")
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            OutlinedTextField(
+                value = toleranceText,
+                onValueChange = { toleranceText = it.filter { char -> char.isDigit() }.take(2) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Tolerância diária (min)") },
+                placeholder = { Text("10") },
+                supportingText = {
+                    Text("Variações até esse limite não geram hora extra nem atraso (Art. 58 §1º CLT).")
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Prorrogação noturna após 05h",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        "Mantém o cálculo de adicional noturno após 05h em turnos noturnos (Súmula 60 TST).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = nightExtensionAfter5am,
+                    onCheckedChange = { nightExtensionAfter5am = it }
+                )
+            }
+            OutlinedTextField(
+                value = shiftLabel,
+                onValueChange = { shiftLabel = it.take(60) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Horário contratual de referência (opcional)") },
+                placeholder = { Text("Ex.: 22:55 – 02:00 / 03:00 – 06:55") },
+                supportingText = {
+                    Text("Exibido apenas no cabeçalho do PDF de conferência pessoal.")
+                }
+            )
+
             Spacer(Modifier.height(2.dp))
             Row(
                 Modifier.fillMaxWidth(),
@@ -227,7 +304,11 @@ fun PayrollSettingsSheet(
                                 periodStart = start,
                                 periodEnd = end,
                                 expectedDailyMinutes = expectedMinutes,
-                                daysOff = daysOff
+                                daysOff = daysOff,
+                                autoBreakMinutes = autoBreakMinutes,
+                                dailyToleranceMinutes = toleranceMinutes,
+                                nightExtensionAfter5am = nightExtensionAfter5am,
+                                shiftLabel = shiftLabel.trim()
                             )
                         )
                     },
