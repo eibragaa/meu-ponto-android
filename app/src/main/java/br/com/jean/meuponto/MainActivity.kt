@@ -142,6 +142,7 @@ import br.com.jean.meuponto.data.restoreBackup
 import br.com.jean.meuponto.data.shareAsPdf
 import br.com.jean.meuponto.data.shareTimesheetPdf
 import br.com.jean.meuponto.domain.DayOccurrence
+import br.com.jean.meuponto.domain.PayrollSettings
 import br.com.jean.meuponto.domain.PayrollSettingsStore
 import br.com.jean.meuponto.domain.PeriodStats
 import br.com.jean.meuponto.domain.PunchChoice
