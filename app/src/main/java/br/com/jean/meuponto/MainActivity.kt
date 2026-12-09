@@ -451,7 +451,7 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     }
     fun openHistoryForDay(date: String) {
         val focus = focusDayInMonthView(date, allReceipts)
-        query = ""
+        query = date
         selectedFilter = FILTER_ALL
         selectedGroupMode = GROUP_MODE_MONTH
         expandedMonths = focus.expandedMonths
@@ -545,7 +545,8 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
             isProcessing = true
             try {
                 val savedFile = withContext(Dispatchers.IO) { copyToPrivateStorage(context, uri) }
-                showMessage(recognizeAndSave(context, dao, savedFile, punch))
+                val isNightHabit = punchHabit.entryTime?.let { it.hour >= 19 } == true
+                showMessage(recognizeAndSave(context, dao, savedFile, punch, isNightHabit = isNightHabit))
             } catch (error: Exception) {
                 showMessage("Não foi possível ler o comprovante. Tente novamente.")
             } finally {
@@ -887,11 +888,23 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
             subtitle = historySubtitle,
             onDismiss = {
                 showHistorySheet = false
+                historySubtitle = null
+                query = ""
                 isSelectionMode = false
                 selectedReceiptIds = emptySet()
             }
         ) {
-            item { SearchField(query = query, onQueryChange = { query = it }) }
+            item {
+                SearchField(
+                    query = query,
+                    onQueryChange = { next ->
+                        query = next
+                        if (historySubtitle?.startsWith("Dia ") == true && next != historySubtitle?.removePrefix("Dia ")) {
+                            historySubtitle = null
+                        }
+                    }
+                )
+            }
             item {
                 OrganizeBar(
                     selectedFilter = selectedFilter,

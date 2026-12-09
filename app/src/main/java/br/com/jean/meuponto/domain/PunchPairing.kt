@@ -198,12 +198,26 @@ internal object PunchPairing {
             dated.filter { it.kind == PunchKind.UNKNOWN }.groupBy { it.key }.forEach { (key, untypedOfDay) ->
                 val unknown = untypedOfDay.singleOrNull()
                 val typedPunch = typed.singleOrNull { it.key == key }
-                val inferred = when {
+                val sameDayInferred = when {
                     unknown == null || typedPunch == null -> null
                     typedPunch.kind == PunchKind.ENTRY && unknown.at.isAfter(typedPunch.at) -> PunchKind.EXIT
                     typedPunch.kind == PunchKind.EXIT && unknown.at.isBefore(typedPunch.at) -> PunchKind.ENTRY
                     else -> null
                 }
+                val overnightInferred = if (unknown != null && sameDayInferred == null && typed.none { it.key == key }) {
+                    val prevDayKey = unknown.at.toLocalDate().minusDays(1)
+                        .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu"))
+                    val prevEntries = typed.filter { it.key == prevDayKey && it.kind == PunchKind.ENTRY }
+                    val candidateEntry = prevEntries.singleOrNull { entry ->
+                        val minutes = Duration.between(entry.at, unknown.at).toMinutes()
+                        minutes in 1L..WorkStatsCalculator.MAX_SHIFT_MINUTES.toLong() &&
+                            typed.none { other -> other.at.isAfter(entry.at) && other.at.isBefore(unknown.at) }
+                    }
+                    if (candidateEntry != null) PunchKind.EXIT else null
+                } else {
+                    null
+                }
+                val inferred = sameDayInferred ?: overnightInferred
                 if (unknown != null && inferred != null) {
                     resolved += unknown.copy(kind = inferred)
                 } else {

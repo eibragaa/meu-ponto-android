@@ -42,8 +42,9 @@ jobs:
         shell: bash
         run: |
           version="${GITHUB_REF_NAME#v}"
-          if ! grep -q "versionName = \"${version}\"" app/build.gradle.kts; then
-            echo "versionName em app/build.gradle.kts não é ${version}."
+          actual=$(./gradlew -q :app:printVersionName --no-daemon | tail -1)
+          if [ "$actual" != "$version" ]; then
+            echo "versionName em app/build.gradle.kts é ${actual}, esperado ${version}."
             exit 1
           fi
       - name: Run unit tests
