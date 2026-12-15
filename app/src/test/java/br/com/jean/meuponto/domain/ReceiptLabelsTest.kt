@@ -79,4 +79,12 @@ class ReceiptLabelsTest {
             receiptReviewHint(receipt(entry = "08:00"))
         )
     }
+
+    @Test
+    fun `saida pareada em turno noturno exibe o dia de inicio do turno`() {
+        assertEquals(
+            "Saída 07:01 · turno de 14/12/2026",
+            receiptTimeLabel(receipt(exit = "07:01"), pairedShiftStartDay = "14/12/2026")
+        )
+    }
 }

@@ -70,6 +70,8 @@ internal data class DaySection(
     val occurrences: List<DayOccurrence> = emptyList(),
     /** Dia da entrada do turno cuja saída cai neste dia. A UI avisa quando [journeys] está vazio. */
     val shiftStartDay: String? = null,
+    /** Comprovantes de saída de turno noturno neste dia, para exibição quando o dia de entrada está fora do filtro. */
+    val carryReceipts: List<Receipt> = emptyList(),
     /** Status de completude de batidas, para o badge da lista. */
     val punchStatus: DayPunchStatus = DayPunchStatus.COMPLETE
 ) {
@@ -94,15 +96,18 @@ internal data class MonthSection(
  * Ordenação: o grupo de data desconhecida ([REVIEW_DATE_KEY]) vem primeiro, para o usuário ver o
  * que precisa corrigir; o resto em ordem decrescente (mais recente no topo).
  */
+internal fun nightShiftStartByExitId(journeysByDay: Map<String, List<Journey>>): Map<Long, String> =
+    journeysByDay.flatMap { (day, journeys) ->
+        journeys.filter { it.crossesMidnight }.mapNotNull { journey -> journey.exitReceiptId?.let { it to day } }
+    }.toMap()
+
 internal fun buildMonthSections(
     receipts: List<Receipt>,
     dayStats: Map<String, WorkDayStats>,
     journeysByDay: Map<String, List<Journey>>
 ): List<MonthSection> {
     val receiptsById = receipts.associateBy { it.id }
-    val shiftStartByExitId: Map<Long, String> = journeysByDay.flatMap { (day, journeys) ->
-        journeys.filter { it.crossesMidnight }.mapNotNull { journey -> journey.exitReceiptId?.let { it to day } }
-    }.toMap()
+    val shiftStartByExitId = nightShiftStartByExitId(journeysByDay)
     return receipts
         .groupBy { monthKey(it.workDate) }
         .map { (key, items) ->
@@ -110,13 +115,20 @@ internal fun buildMonthSections(
                 .groupBy { it.workDate.ifBlank { REVIEW_DATE_KEY } }
                 .map { (dayKey, dayReceipts) ->
                     val dayStat = dayStats[dayKey]
+                    val dayJourneys = journeysByDay[dayKey].orEmpty()
+                    val startDay = dayReceipts.firstNotNullOfOrNull { shiftStartByExitId[it.id] }
                     DaySection(
                         key = dayKey,
                         title = dayTitle(dayKey),
-                        journeys = journeysByDay[dayKey].orEmpty().map { journey ->
+                        journeys = dayJourneys.map { journey ->
                             JourneyItem(journey, journey.receiptIds.mapNotNull { receiptsById[it] })
                         },
-                        shiftStartDay = dayReceipts.firstNotNullOfOrNull { shiftStartByExitId[it.id] },
+                        shiftStartDay = startDay,
+                        carryReceipts = if (dayJourneys.isEmpty() && startDay != null) {
+                            dayReceipts.filter { shiftStartByExitId[it.id] != null }
+                        } else {
+                            emptyList()
+                        },
                         minutes = dayStat?.minutes ?: 0,
                         receiptCount = dayStat?.receiptCount ?: dayReceipts.size,
                         issues = dayStat?.issues
@@ -126,7 +138,7 @@ internal fun buildMonthSections(
                                 emptyList()
                             },
                         occurrences = dayStat?.occurrences.orEmpty(),
-                        punchStatus = dayPunchStatusFromJourneys(journeysByDay[dayKey].orEmpty(), dayReceipts)
+                        punchStatus = dayPunchStatusFromJourneys(dayJourneys, dayReceipts)
                     )
                 }
                 .sortedWith(

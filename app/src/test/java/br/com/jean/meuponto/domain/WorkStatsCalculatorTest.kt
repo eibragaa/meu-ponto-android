@@ -735,4 +735,11 @@ class WorkStatsCalculatorTest {
         assertEquals(2, WorkStatsCalculator.receiptsNeedingReview(receipts).size)
         assertEquals(2, stats.pendingReceipts)
     }
+
+    @Test
+    fun `normalizeWorkDate reconhece DATA colada com HORA e ruidos termicos`() {
+        assertEquals("14/12/2026", WorkStatsCalculator.normalizeWorkDate("NSR:000202369DATA:14/12/2026HORA:21:47"))
+        assertEquals("14/12/2026", WorkStatsCalculator.normalizeWorkDate("OATA;14,12,2026"))
+        assertEquals("14/12/2026", WorkStatsCalculator.normalizeWorkDate("DATA:\ni4/12/2026"))
+    }
 }
