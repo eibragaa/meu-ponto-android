@@ -156,8 +156,16 @@ fun TodayCard(
                     TodayShiftState.COMPLETED -> {
                         Surface(
                             shape = RoundedCornerShape(100.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            color = if (status.hasMissingEntry) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                            contentColor = if (status.hasMissingEntry) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -166,7 +174,11 @@ fun TodayCard(
                             ) {
                                 Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Text(
-                                    text = "FINALIZADO",
+                                    text = when {
+                                        status.hasMissingEntry -> "FALTA ENTRADA"
+                                        status.isNightShift -> "TURNO NOTURNO"
+                                        else -> "FINALIZADO"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -176,11 +188,19 @@ fun TodayCard(
                     TodayShiftState.NO_RECORD -> {
                         Surface(
                             shape = RoundedCornerShape(100.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (status.hasPendingReview) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            contentColor = if (status.hasPendingReview) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         ) {
                             Text(
-                                text = "SEM REGISTRO",
+                                text = if (status.hasPendingReview) "REVISÃO PENDENTE" else "SEM REGISTRO",
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold
@@ -323,35 +343,69 @@ fun TodayCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
-                            Text(
-                                text = "Total trabalhado hoje",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            val hours = status.minutesWorked / 60
-                            val mins = status.minutesWorked % 60
-                            val timeStr = if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
-                            Text(
-                                text = timeStr,
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                        if (status.hasMissingEntry) {
+                            Column {
+                                Text(
+                                    text = "Saída registrada às",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = status.exitTime.orEmpty(),
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
 
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "Jornada",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${status.entryTime.orEmpty()} → ${status.exitTime.orEmpty()}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "Pendência",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Text(
+                                    text = "Falta entrada",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        } else {
+                            Column {
+                                Text(
+                                    text = if (status.isNightShift && status.nightShiftStartDay != null) {
+                                        "Turno de ${status.nightShiftStartDay} encerrado"
+                                    } else {
+                                        "Total trabalhado hoje"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val hours = status.minutesWorked / 60
+                                val mins = status.minutesWorked % 60
+                                val timeStr = if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
+                                Text(
+                                    text = timeStr,
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "Jornada",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${status.entryTime.orEmpty()} → ${status.exitTime.orEmpty()}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
 
@@ -373,10 +427,10 @@ fun TodayCard(
 
                 TodayShiftState.NO_RECORD -> {
                     Text(
-                        text = if (hasHistory) {
-                            "Nenhum ponto registrado hoje. Seus registros anteriores continuam salvos."
-                        } else {
-                            "Sua jornada ainda não começou. Registre seu comprovante para iniciar o acompanhamento diário."
+                        text = when {
+                            status.hasPendingReview -> "Você tem comprovante de hoje aguardando definição de entrada ou saída."
+                            hasHistory -> "Nenhum ponto registrado hoje. Seus registros anteriores continuam salvos."
+                            else -> "Sua jornada ainda não começou. Registre seu comprovante para iniciar o acompanhamento diário."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -167,6 +167,7 @@ private fun RecentHistoryRow(
         item.entryTime != null -> "Entrada às ${item.entryTime}"
         item.exitTime != null -> "Saída às ${item.exitTime}"
         item.occurrenceLabel != null -> item.occurrenceLabel
+        item.unclassifiedTime != null -> "Horário ${item.unclassifiedTime} · definir entrada/saída"
         else -> "Sem horário identificado"
     }
 

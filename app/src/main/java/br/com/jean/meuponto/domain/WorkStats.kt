@@ -369,7 +369,7 @@ object WorkStatsCalculator {
         val totalMinutes = periodDays.values.sumOf { it.minutes }
         val daysWithRecords = periodDays.values.count { it.receiptCount > 0 }
         val incompleteDays = periodDays.values.count { it.pending }
-        val completeDays = periodDays.values.count { !it.pending && it.minutes > 0 }
+        val completeDays = periodDays.values.count { !it.pending && it.receiptCount > 0 }
         val pendingReceipts = receiptsNeedingReview(receipts).count { receipt ->
             receipt.workDate.isBlank() ||
                 (validRange && parseWorkDate(receipt.workDate)?.let { !it.isBefore(start) && !it.isAfter(end) } == true)

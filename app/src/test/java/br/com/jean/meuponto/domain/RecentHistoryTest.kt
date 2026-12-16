@@ -102,4 +102,24 @@ class RecentHistoryTest {
         assertEquals("06:00", startDay.exitTime)
         assertEquals(480, startDay.minutes)
     }
+
+    @Test
+    fun preservesUnclassifiedTimeForPendingReceipt() {
+        val pending = Receipt(
+            id = 1,
+            capturedAt = 1,
+            workDate = "16/12/2026",
+            workTime = "07:01",
+            imagePath = "",
+            recognizedText = "",
+            unclassifiedTime = "07:01",
+            needsReview = true
+        )
+        val dayStats = WorkStatsCalculator.dayStats(listOf(pending))
+        val journeys = WorkStatsCalculator.journeys(listOf(pending))
+
+        val summary = buildRecentHistory(listOf(pending), dayStats, journeys)
+
+        assertEquals("07:01", summary.items.single().unclassifiedTime)
+    }
 }

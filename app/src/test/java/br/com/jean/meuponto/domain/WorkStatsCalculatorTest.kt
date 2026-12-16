@@ -742,4 +742,21 @@ class WorkStatsCalculatorTest {
         assertEquals("14/12/2026", WorkStatsCalculator.normalizeWorkDate("OATA;14,12,2026"))
         assertEquals("14/12/2026", WorkStatsCalculator.normalizeWorkDate("DATA:\ni4/12/2026"))
     }
+
+    @Test
+    fun `periodStats conta dia de saida noturna como completo para fechar total de dias`() {
+        val receipts = listOf(
+            receipt(1, "14/12/2026", entry = "21:47"),
+            receipt(2, "15/12/2026", exit = "07:01")
+        )
+        val settings = PayrollSettings(
+            customStartDate = "01/12/2026",
+            customEndDate = "31/12/2026"
+        )
+        val stats = WorkStatsCalculator.periodStats(receipts, settings, today = java.time.LocalDate.of(2026, 12, 16))
+
+        assertEquals(2, stats.daysWithRecords)
+        assertEquals(2, stats.completeDays)
+        assertEquals(0, stats.incompleteDays)
+    }
 }

@@ -140,6 +140,7 @@ import br.com.jean.meuponto.data.decodePreview
 import br.com.jean.meuponto.data.recognizeAndSave
 import br.com.jean.meuponto.data.restoreBackup
 import br.com.jean.meuponto.data.shareAsPdf
+import br.com.jean.meuponto.data.shareTimesheetCsv
 import br.com.jean.meuponto.data.shareTimesheetPdf
 import br.com.jean.meuponto.domain.DayOccurrence
 import br.com.jean.meuponto.domain.PayrollSettings
@@ -711,6 +712,15 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                         }
                     }
                 },
+                onExportCsv = {
+                    runFromDrawer {
+                        if (allReceipts.isEmpty()) {
+                            showMessage("Registre pelo menos um comprovante para exportar a planilha.")
+                        } else {
+                            shareTimesheetCsv(context, allReceipts, payrollSettings)
+                        }
+                    }
+                },
                 onOpenSettings = { runFromDrawer { showSettingsSheet = true } }
             )
         }
@@ -1162,6 +1172,13 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
             },
             expectedDailyMinutes = payrollSettings.expectedDailyMinutes,
             onExportTimesheet = { shareTimesheetPdf(context, allReceipts, payrollSettings) },
+            onExportCsv = {
+                if (allReceipts.isEmpty()) {
+                    showMessage("Registre pelo menos um comprovante para exportar a planilha.")
+                } else {
+                    shareTimesheetCsv(context, allReceipts, payrollSettings)
+                }
+            },
             onOpenReminder = {
                 showInsights = false
                 showReminderSheet = true
