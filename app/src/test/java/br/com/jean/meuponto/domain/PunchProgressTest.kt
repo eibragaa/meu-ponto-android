@@ -93,4 +93,12 @@ class PunchProgressTest {
     fun `punchChips mostra ocorrencia quando presente`() {
         assertEquals(listOf("Esquecimento"), punchChips(receipt(entry = "08:00", occurrence = DayOccurrence.FORGOT_PUNCH)))
     }
+
+    @Test
+    fun `punchChips mostra turno noturno quando saida esta pareada com dia anterior`() {
+        assertEquals(
+            listOf("Saída", "Turno noturno"),
+            punchChips(receipt(exit = "07:01"), pairedShiftStartDay = "14/12/2026")
+        )
+    }
 }

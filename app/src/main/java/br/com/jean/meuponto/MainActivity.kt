@@ -140,6 +140,7 @@ import br.com.jean.meuponto.data.decodePreview
 import br.com.jean.meuponto.data.recognizeAndSave
 import br.com.jean.meuponto.data.restoreBackup
 import br.com.jean.meuponto.data.shareAsPdf
+import br.com.jean.meuponto.data.shareTimesheetCsv
 import br.com.jean.meuponto.data.shareTimesheetPdf
 import br.com.jean.meuponto.domain.DayOccurrence
 import br.com.jean.meuponto.domain.PayrollSettings
@@ -198,6 +199,7 @@ import br.com.jean.meuponto.ui.TealDark
 import br.com.jean.meuponto.ui.UpdateBanner
 import br.com.jean.meuponto.ui.WhatsNewSheet
 import br.com.jean.meuponto.ui.buildMonthSections
+import br.com.jean.meuponto.ui.nightShiftStartByExitId
 import br.com.jean.meuponto.ui.currentMonthKey
 import br.com.jean.meuponto.ui.filters
 import br.com.jean.meuponto.ui.focusDayInMonthView
@@ -428,17 +430,17 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     val groupedReceipts = remember(visibleReceipts, selectedGroupMode) {
         groupReceipts(visibleReceipts, selectedGroupMode)
     }
-    val visibleJourneys = remember(visibleReceipts) {
-        WorkStatsCalculator.journeys(visibleReceipts)
-    }
-    val monthSections = remember(visibleReceipts, visibleDayStats, visibleJourneys) {
-        buildMonthSections(visibleReceipts, visibleDayStats, visibleJourneys)
-    }
-    var showHistorySheet by rememberSaveable { mutableStateOf(false) }
-    var historySubtitle by rememberSaveable { mutableStateOf<String?>(null) }
     val allJourneys = remember(allReceipts) {
         WorkStatsCalculator.journeys(allReceipts)
     }
+    val shiftStartByExitId = remember(allJourneys) {
+        nightShiftStartByExitId(allJourneys)
+    }
+    val monthSections = remember(visibleReceipts, allDayStats, allJourneys) {
+        buildMonthSections(visibleReceipts, allDayStats, allJourneys)
+    }
+    var showHistorySheet by rememberSaveable { mutableStateOf(false) }
+    var historySubtitle by rememberSaveable { mutableStateOf<String?>(null) }
     val recentHistory = remember(allReceipts, allDayStats, allJourneys) {
         buildRecentHistory(allReceipts, allDayStats, allJourneys)
     }
@@ -707,6 +709,15 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                             showMessage("Registre pelo menos um comprovante para gerar o espelho de ponto.")
                         } else {
                             shareTimesheetPdf(context, allReceipts, payrollSettings)
+                        }
+                    }
+                },
+                onExportCsv = {
+                    runFromDrawer {
+                        if (allReceipts.isEmpty()) {
+                            showMessage("Registre pelo menos um comprovante para exportar a planilha.")
+                        } else {
+                            shareTimesheetCsv(context, allReceipts, payrollSettings)
                         }
                     }
                 },
@@ -991,6 +1002,27 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                             if (dayExpanded) {
                                 day.shiftStartDay?.takeIf { day.journeys.isEmpty() }?.let { startDay ->
                                     item(key = "carry-${day.key}") { ShiftCarryNote(startDay) }
+                                    if (visibleReceipts.none { it.workDate == startDay } && day.carryReceipts.isNotEmpty()) {
+                                        items(day.carryReceipts, key = { "carry-receipt-${it.id}" }) { carryReceipt ->
+                                            ReceiptCard(
+                                                receipt = carryReceipt,
+                                                pairedShiftStartDay = startDay,
+                                                isSelectionMode = isSelectionMode,
+                                                isSelected = carryReceipt.id in selectedReceiptIds,
+                                                onToggleSelection = {
+                                                    selectedReceiptIds = if (carryReceipt.id in selectedReceiptIds) {
+                                                        selectedReceiptIds - carryReceipt.id
+                                                    } else {
+                                                        selectedReceiptIds + carryReceipt.id
+                                                    }
+                                                },
+                                                onOpen = { receiptBeingViewed = carryReceipt },
+                                                onEdit = { receiptBeingEdited = carryReceipt },
+                                                onShare = { shareAsPdf(context, listOf(carryReceipt)) },
+                                                onRequestDelete = { receiptPendingDelete = carryReceipt }
+                                            )
+                                        }
+                                    }
                                 }
                                 items(day.journeys, key = { "journey-${it.journey.id}" }) { journeyItem ->
                                     JourneyCard(item = journeyItem, actions = rowActions)
@@ -1009,6 +1041,7 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                     items(group.receipts, key = { it.id }) { receipt ->
                         ReceiptCard(
                             receipt = receipt,
+                            pairedShiftStartDay = shiftStartByExitId[receipt.id],
                             isSelectionMode = isSelectionMode,
                             isSelected = receipt.id in selectedReceiptIds,
                             onToggleSelection = {
@@ -1139,6 +1172,13 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
             },
             expectedDailyMinutes = payrollSettings.expectedDailyMinutes,
             onExportTimesheet = { shareTimesheetPdf(context, allReceipts, payrollSettings) },
+            onExportCsv = {
+                if (allReceipts.isEmpty()) {
+                    showMessage("Registre pelo menos um comprovante para exportar a planilha.")
+                } else {
+                    shareTimesheetCsv(context, allReceipts, payrollSettings)
+                }
+            },
             onOpenReminder = {
                 showInsights = false
                 showReminderSheet = true
@@ -1196,6 +1236,7 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
             receipt = receipt,
             onDismiss = { receiptBeingEdited = null },
             onSave = { workDate, entryTime, exitTime, occurrence ->
+                val oldDate = receipt.workDate
                 scope.launch {
                     dao.updateReceiptDetails(
                         id = receipt.id,
@@ -1206,6 +1247,18 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                         needsReview = false,
                         occurrence = occurrence
                     )
+                    if (showHistorySheet && workDate != oldDate && workDate.isNotBlank()) {
+                        val wasFilteredToOldDay = query.trim() == oldDate || historySubtitle == "Dia $oldDate"
+                        if (wasFilteredToOldDay) {
+                            query = workDate
+                            if (historySubtitle?.startsWith("Dia ") == true) {
+                                historySubtitle = "Dia $workDate"
+                            }
+                            val focus = focusDayInMonthView(workDate, allReceipts)
+                            expandedMonths = focus.expandedMonths
+                            collapsedDays = focus.collapsedDays
+                        }
+                    }
                     receiptBeingEdited = null
                     showMessage("Comprovante atualizado.")
                 }
@@ -1732,6 +1785,7 @@ private fun GroupHeader(title: String) {
 @Composable
 private fun ReceiptCard(
     receipt: Receipt,
+    pairedShiftStartDay: String? = null,
     isSelectionMode: Boolean,
     isSelected: Boolean,
     onToggleSelection: () -> Unit,
@@ -1769,7 +1823,7 @@ private fun ReceiptCard(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            receiptTimeLabel(receipt),
+                            receiptTimeLabel(receipt, pairedShiftStartDay),
                             style = MaterialTheme.typography.bodySmall,
                             color = when {
                                 receipt.needsReview -> MaterialTheme.colorScheme.error
@@ -1824,7 +1878,7 @@ private fun ReceiptCard(
                         }
                     } else if (!isSelectionMode) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            punchChips(receipt).forEach { chip ->
+                            punchChips(receipt, pairedShiftStartDay).forEach { chip ->
                                 Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
                                     Text(
                                         chip,

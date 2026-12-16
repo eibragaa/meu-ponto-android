@@ -124,4 +124,55 @@ class TodayShiftTest {
         org.junit.Assert.assertTrue(status.isNightShift)
         assertEquals(PunchChoice.EXIT, suggestedNextPunch(receipts, now))
     }
+
+    @Test
+    fun `saida isolada sem entrada hoje nao entra em ON_BREAK e sinaliza falta entrada`() {
+        val receipts = listOf(
+            receipt(1, todayStr, exit = "07:01")
+        )
+        val now = LocalDateTime.of(today, LocalTime.of(8, 20))
+        val status = calculateTodayShiftStatus(receipts, now, expectedDailyMinutes = 480)
+
+        assertEquals(TodayShiftState.COMPLETED, status.state)
+        org.junit.Assert.assertTrue(status.hasMissingEntry)
+        assertEquals("07:01", status.exitTime)
+        assertEquals(0, status.minutesWorked)
+    }
+
+    @Test
+    fun `turno noturno encerrado hoje exibe COMPLETED com dados do turno`() {
+        val yesterdayStr = "22/11/2026"
+        val receipts = listOf(
+            receipt(1, yesterdayStr, entry = "21:48"),
+            receipt(2, todayStr, exit = "07:01")
+        )
+        val now = LocalDateTime.of(today, LocalTime.of(8, 20))
+        val status = calculateTodayShiftStatus(receipts, now, expectedDailyMinutes = 480)
+
+        assertEquals(TodayShiftState.COMPLETED, status.state)
+        org.junit.Assert.assertTrue(status.isNightShift)
+        assertEquals(yesterdayStr, status.nightShiftStartDay)
+        assertEquals("21:48", status.entryTime)
+        assertEquals("07:01", status.exitTime)
+        assertEquals(553, status.minutesWorked)
+    }
+
+    @Test
+    fun `comprovante pendente de classificacao hoje nao exibe COMPLETED`() {
+        val pending = Receipt(
+            id = 1,
+            capturedAt = 1,
+            workDate = todayStr,
+            workTime = "07:01",
+            imagePath = "",
+            recognizedText = "",
+            unclassifiedTime = "07:01",
+            needsReview = true
+        )
+        val now = LocalDateTime.of(today, LocalTime.of(8, 20))
+        val status = calculateTodayShiftStatus(listOf(pending), now, expectedDailyMinutes = 480)
+
+        assertEquals(TodayShiftState.NO_RECORD, status.state)
+        org.junit.Assert.assertTrue(status.hasPendingReview)
+    }
 }

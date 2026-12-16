@@ -23,7 +23,9 @@ data class RecentHistoryItem(
     /** Rótulo de ocorrência (ex.: folga, atestado) quando o dia possui ocorrência sem horas. */
     val occurrenceLabel: String? = null,
     /** Quando o dia contém apenas a saída de um turno iniciado na véspera, guarda a data de início (`dd/MM/yyyy`). */
-    val carryFromDay: String? = null
+    val carryFromDay: String? = null,
+    /** Horário extraído pelo OCR quando o comprovante ainda aguarda definição de entrada ou saída. */
+    val unclassifiedTime: String? = null
 )
 
 /** Resumo do breve histórico exibido na Home limpa. */
@@ -77,6 +79,9 @@ fun buildRecentHistory(
         }
         val entryTime = journeys.firstNotNullOfOrNull { it.entryTime }
         val exitTime = journeys.lastOrNull { it.exitTime != null }?.exitTime
+        val unclassifiedTime = dayReceipts.firstOrNull {
+            it.entryTime == null && it.exitTime == null && it.unclassifiedTime.isNotBlank()
+        }?.unclassifiedTime
         val occurrences = stat?.occurrences.orEmpty()
         val occurrenceLabel = occurrences.takeIf { it.isNotEmpty() }?.let(::dayOccurrenceSummary)
         val hasPending = stat?.issues?.isNotEmpty() == true || dayReceipts.any { it.needsReview }
@@ -89,7 +94,8 @@ fun buildRecentHistory(
             isNightShift = journeys.any { it.crossesMidnight } || carryFromDay != null,
             hasPending = hasPending,
             occurrenceLabel = occurrenceLabel,
-            carryFromDay = carryFromDay
+            carryFromDay = carryFromDay,
+            unclassifiedTime = unclassifiedTime
         )
     }
 

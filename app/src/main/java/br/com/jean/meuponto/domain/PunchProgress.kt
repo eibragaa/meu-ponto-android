@@ -89,7 +89,7 @@ fun dayPunchStatusFromJourneys(journeys: List<Journey>, receipts: List<Receipt>)
     }
 }
 
-fun punchChips(receipt: Receipt): List<String> = buildList {
+fun punchChips(receipt: Receipt, pairedShiftStartDay: String? = null): List<String> = buildList {
     when {
         !receipt.entryTime.isNullOrBlank() && !receipt.exitTime.isNullOrBlank() -> {
             add("Entrada")
@@ -101,7 +101,7 @@ fun punchChips(receipt: Receipt): List<String> = buildList {
         }
         !receipt.exitTime.isNullOrBlank() -> {
             add("Saída")
-            add("Falta entrada")
+            add(if (!pairedShiftStartDay.isNullOrBlank()) "Turno noturno" else "Falta entrada")
         }
         receipt.workTime.isNotBlank() -> add("Horário (sem tipo)")
         else -> add("Sem horário")

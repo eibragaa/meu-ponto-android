@@ -95,4 +95,24 @@ class ReceiptSectionsTest {
         assertEquals(setOf("2026-11"), focus.expandedMonths)
         assertEquals(setOf("25/10/2026"), focus.collapsedDays)
     }
+
+    @Test
+    fun `dia filtrado da saida noturna preserva status completo e comprovante pareado`() {
+        val allReceipts = listOf(
+            receipt(1, "14/12/2026", entry = "21:47"),
+            receipt(2, "15/12/2026", exit = "07:01")
+        )
+        val filtered = listOf(allReceipts[1])
+        val sections = buildMonthSections(
+            filtered,
+            WorkStatsCalculator.dayStats(allReceipts),
+            WorkStatsCalculator.journeys(allReceipts)
+        )
+        val day15 = sections.single().days.single()
+
+        assertEquals("15/12/2026", day15.key)
+        assertEquals("14/12/2026", day15.shiftStartDay)
+        assertEquals(br.com.jean.meuponto.domain.DayPunchStatus.COMPLETE, day15.punchStatus)
+        assertEquals(listOf(2L), day15.carryReceipts.map { it.id })
+    }
 }

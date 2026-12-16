@@ -108,9 +108,9 @@ object WorkStatsCalculator {
     private val timeFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT)
     private val explicitDatePattern =
-        Regex("(?i)\\bD[A4]T[A4][:.\\s]*([0-9OolIDQ|ZzSsGB]{2})\\s*[./|\\s-]+\\s*([0-9OolIDQ|ZzSsGB]{2})\\s*[./|\\s-]+\\s*([0-9OolIDQ|ZzSsGB]{2}|[0-9OolIDQ|ZzSsGB]{4})\\b")
+        Regex("(?i)(?<![A-Za-z])[DO0][A4][T7][A4][:.;,\\s-]*([0-9OolIiDQ|ZzSsGB]{2})\\s*[./|\\\\,;\\s-]+\\s*([0-9OolIiDQ|ZzSsGB]{2})\\s*[./|\\\\,;\\s-]+\\s*([0-9OolIiDQ|ZzSsGB]{2}|[0-9OolIiDQ|ZzSsGB]{4})(?![0-9])")
     private val generalDatePattern =
-        Regex("\\b([0-9OolIDQ|ZzSsGB]{2})\\s*[./|-]\\s*([0-9OolIDQ|ZzSsGB]{2})\\s*[./|-]\\s*([0-9OolIDQ|ZzSsGB]{2}|[0-9OolIDQ|ZzSsGB]{4})\\b")
+        Regex("(?<![0-9A-Za-z])([0-9OolIiDQ|ZzSsGB]{2})\\s*[./|\\\\,;-]\\s*([0-9OolIiDQ|ZzSsGB]{2})\\s*[./|\\\\,;-]\\s*([0-9OolIiDQ|ZzSsGB]{2}|[0-9OolIiDQ|ZzSsGB]{4})(?![0-9])")
     private val explicitHourPattern =
         Regex("(?i)\\bH[O0Q]R[A4]\\s*[:.;]?\\s*[:.;]?\\s*([0-2OolIDQ|Zz][0-9OolIDQ|ZzSsGB])\\s*[:.;]\\s*([0-5OolIDQ|ZzSs][0-9OolIDQ|ZzSsGB])\\b")
     private val timePattern = Regex("\\b([01]?\\d|2[0-3]):([0-5]\\d)\\b")
@@ -124,6 +124,7 @@ object WorkStatsCalculator {
         .replace('Q', '0')
         .replace('I', '1')
         .replace('l', '1')
+        .replace('i', '1')
         .replace('|', '1')
         .replace('Z', '2')
         .replace('z', '2')
@@ -368,7 +369,7 @@ object WorkStatsCalculator {
         val totalMinutes = periodDays.values.sumOf { it.minutes }
         val daysWithRecords = periodDays.values.count { it.receiptCount > 0 }
         val incompleteDays = periodDays.values.count { it.pending }
-        val completeDays = periodDays.values.count { !it.pending && it.minutes > 0 }
+        val completeDays = periodDays.values.count { !it.pending && it.receiptCount > 0 }
         val pendingReceipts = receiptsNeedingReview(receipts).count { receipt ->
             receipt.workDate.isBlank() ||
                 (validRange && parseWorkDate(receipt.workDate)?.let { !it.isBefore(start) && !it.isAfter(end) } == true)

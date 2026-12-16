@@ -24,7 +24,10 @@ data class TodayShiftStatus(
     val breakStartTime: String? = null,
     val suggestedReturnTime: String? = null,
     val remainingMinutesNeeded: Int = 0,
-    val isNightShift: Boolean = false
+    val isNightShift: Boolean = false,
+    val nightShiftStartDay: String? = null,
+    val hasMissingEntry: Boolean = false,
+    val hasPendingReview: Boolean = false
 )
 
 /** Janela máxima (em minutos) após a última saída para considerar o usuário em intervalo (4 horas). */
@@ -92,11 +95,22 @@ fun calculateTodayShiftStatus(
     }
 
     // Se não há turno aberto, verifica se há turnos concluídos hoje
-    val todayCompletedShifts = pairing.shifts.filter { it.key == todayKey && it.occurrence == null }
+    val todayCompletedShifts = pairing.shifts.filter {
+        it.key == todayKey && it.occurrence == null && (it.entry != null || it.exit != null)
+    }
     if (todayCompletedShifts.isNotEmpty()) {
         val firstEntry = todayCompletedShifts.mapNotNull { it.entry?.time }.minOrNull()
         val lastExit = todayCompletedShifts.mapNotNull { it.exit?.time }.maxOrNull()
         val totalMinutes = todayCompletedShifts.sumOf { it.minutes }
+
+        if (firstEntry == null && lastExit != null) {
+            return TodayShiftStatus(
+                state = TodayShiftState.COMPLETED,
+                exitTime = lastExit.format(clockFmt),
+                minutesWorked = 0,
+                hasMissingEntry = true
+            )
+        }
 
         // Se cumpriu a meta do dia ou se passou muito tempo da última saída (mais de 4h), considera finalizado
         val lastExitDate = todayDate
@@ -106,7 +120,7 @@ fun calculateTodayShiftStatus(
         val isGoalMet = totalMinutes >= (expectedDailyMinutes - SHIFT_COMPLETION_TOLERANCE_MINUTES)
         val isLongAfterExit = minutesSinceLastExit > MAX_BREAK_WINDOW_MINUTES
 
-        if (!isGoalMet && !isLongAfterExit && lastExit != null) {
+        if (!isGoalMet && !isLongAfterExit && lastExit != null && firstEntry != null) {
             // Em intervalo/almoço: o usuário saiu, mas ainda faltam horas para a meta do dia
             val remainingNeeded = (expectedDailyMinutes - totalMinutes).coerceAtLeast(0)
             val suggestedReturn = lastExit.plusMinutes(DEFAULT_BREAK_MINUTES)
@@ -114,7 +128,7 @@ fun calculateTodayShiftStatus(
 
             return TodayShiftStatus(
                 state = TodayShiftState.ON_BREAK,
-                entryTime = firstEntry?.format(clockFmt),
+                entryTime = firstEntry.format(clockFmt),
                 exitTime = lastExit.format(clockFmt),
                 minutesWorked = totalMinutes,
                 estimatedExitTime = estimatedExit.format(clockFmt),
@@ -135,5 +149,33 @@ fun calculateTodayShiftStatus(
         )
     }
 
-    return TodayShiftStatus(state = TodayShiftState.NO_RECORD)
+    // Verifica se um turno noturno iniciado em dia anterior foi encerrado hoje
+    val nightShiftEndedToday = pairing.shifts.lastOrNull { shift ->
+        shift.occurrence == null &&
+            shift.entry != null &&
+            shift.exit?.receipt?.workDate?.trim() == todayKey &&
+            shift.key != todayKey
+    }
+    if (nightShiftEndedToday != null) {
+        return TodayShiftStatus(
+            state = TodayShiftState.COMPLETED,
+            entryTime = nightShiftEndedToday.entry?.time?.format(clockFmt),
+            exitTime = nightShiftEndedToday.exit?.time?.format(clockFmt),
+            minutesWorked = nightShiftEndedToday.minutes,
+            rawEntryTime = nightShiftEndedToday.entry?.time,
+            isNightShift = true,
+            nightShiftStartDay = nightShiftEndedToday.key
+        )
+    }
+
+    val todayHasPendingReceipt = receipts.any {
+        it.workDate.trim() == todayKey &&
+            it.entryTime == null &&
+            it.exitTime == null &&
+            (it.needsReview || it.unclassifiedTime.isNotBlank())
+    }
+    return TodayShiftStatus(
+        state = TodayShiftState.NO_RECORD,
+        hasPendingReview = todayHasPendingReceipt
+    )
 }
