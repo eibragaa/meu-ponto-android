@@ -1,0 +1,28 @@
+Categories:
+  - Time
+  - Money
+License: GPL-3.0-only
+AuthorName: Jean Braga
+WebSite: https://github.com/eibragaa/meu-ponto-android
+SourceCode: https://github.com/eibragaa/meu-ponto-android
+IssueTracker: https://github.com/eibragaa/meu-ponto-android/issues
+Changelog: https://github.com/eibragaa/meu-ponto-android/releases
+Donate: https://github.com/eibragaa/meu-ponto-android#apoie-o-projeto
+
+AutoName: Meu Ponto
+
+RepoType: git
+Repo: https://github.com/eibragaa/meu-ponto-android.git
+
+Builds:
+  - versionName: 0.9.0
+    versionCode: 21
+    commit: v0.9.0
+    subdir: app
+    gradle:
+      - play
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 0.9.0
+CurrentVersionCode: 21

@@ -13,8 +13,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -214,9 +214,6 @@ import br.com.jean.meuponto.updater.UpdateChannel
 import br.com.jean.meuponto.updater.UpdateDialog
 import br.com.jean.meuponto.updater.UpdateRuntime
 import br.com.jean.meuponto.updater.UpdateUiState
-import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import java.io.File
 import java.text.SimpleDateFormat
 import java.time.LocalDate
@@ -596,59 +593,39 @@ private fun MeuPontoApp(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
         }
     }
 
-    val scannerOptions = remember {
-        GmsDocumentScannerOptions.Builder()
-            .setGalleryImportAllowed(true)
-            .setPageLimit(1)
-            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-            .build()
-    }
-    val documentScanner = remember { GmsDocumentScanning.getClient(scannerOptions) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
-    val scannerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
-            val imageUri = scanResult?.pages?.firstOrNull()?.imageUri
-            if (imageUri != null) {
-                processUri(imageUri, pendingPunch)
-            } else {
-                pendingPunch = null
-                showMessage("Não foi possível preparar o comprovante digitalizado.")
-            }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val imageUri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && imageUri != null) {
+            processUri(imageUri, pendingPunch)
         } else {
             pendingPunch = null
-            if (result.resultCode != Activity.RESULT_CANCELED) {
-                showMessage("Não foi possível concluir a digitalização.")
-            }
         }
     }
 
     /**
-     * Abre o Document Scanner do ML Kit.
+     * Abre a câmera nativa do sistema via FileProvider para fotografar o comprovante.
      *
-     * Ele devolve um `IntentSender` que exige uma `Activity` (não serve `Context` genérico), por
-     * isso o cast; quando não há Activity ou Play Services, abre a folha de opções como fallback
-     * para o usuário escolher pela galeria.
+     * Não depende de Google Play Services; caso não haja app de câmera disponível, abre a folha de
+     * opções para o usuário importar pela galeria.
      */
     fun startScanner(punch: PunchChoice? = pendingPunch) {
         pendingPunch = punch
-        val activity = context as? Activity
-        if (activity == null) {
+        val cameraDir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val photoFile = File(cameraDir, "ponto_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", photoFile)
+        pendingCameraUri = uri
+        runCatching {
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            pendingCameraUri = null
             showAddSheet = true
-            showMessage("Scanner indisponível. Escolha a imagem pela galeria.")
-            return
+            showMessage("Câmera indisponível. Escolha a imagem pela galeria.")
         }
-        documentScanner.getStartScanIntent(activity)
-            .addOnSuccessListener { intentSender ->
-                scannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
-            }
-            .addOnFailureListener {
-                showAddSheet = true
-                showMessage("Scanner indisponível. Escolha a imagem pela galeria.")
-            }
     }
 
     val suggestedPunch = remember(allReceipts) {

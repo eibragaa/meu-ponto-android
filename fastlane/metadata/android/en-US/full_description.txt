@@ -1,0 +1,11 @@
+Meu Ponto is a free, open-source, 100% offline personal timecard and work-hour tracker designed as a privacy-first alternative to paid subscription apps.
+
+Key features:
+• Quick receipt capture using your device camera or gallery, stored privately on-device.
+• Offline OCR powered by Tesseract to extract dates and punch times automatically.
+• Accurate work-hour calculation including breaks, night shifts, and period summaries.
+• Browse by month, week, or day with search, filters, and review flags.
+• Export to PDF or CSV, and create password-protected ZIP backups anytime.
+• No account, no cloud, no ads, and zero telemetry.
+
+Note: Meu Ponto is a personal organization tool and does not replace official employer timekeeping systems.
