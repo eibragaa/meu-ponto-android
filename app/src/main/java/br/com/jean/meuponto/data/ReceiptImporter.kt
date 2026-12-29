@@ -7,17 +7,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import br.com.jean.meuponto.domain.PunchChoice
 import br.com.jean.meuponto.domain.WorkStatsCalculator
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 /**
- * Importação de comprovante: cópia para armazenamento privado e OCR local (ML Kit).
+ * Importação de comprovante: cópia para armazenamento privado e OCR local (Tesseract FOSS).
  */
 
 /**
@@ -33,8 +30,20 @@ internal fun copyToPrivateStorage(context: Context, uri: Uri): File {
     return file
 }
 
+private fun ensureTessData(context: Context): File {
+    val baseDir = File(context.filesDir, "tesseract")
+    val tessDataDir = File(baseDir, "tessdata").apply { mkdirs() }
+    val trainedData = File(tessDataDir, "por.traineddata")
+    if (!trainedData.exists() || trainedData.length() == 0L) {
+        context.assets.open("tessdata/por.traineddata").use { input ->
+            trainedData.outputStream().use { output -> input.copyTo(output) }
+        }
+    }
+    return baseDir
+}
+
 /**
- * Roda o OCR local (ML Kit, sem rede) sobre a imagem e grava o comprovante.
+ * Roda o OCR local (Tesseract, 100% off-line e livre) sobre a imagem e grava o comprovante.
  *
  * A extração e consolidação moram em [WorkStatsCalculator.resolveOcrReceipt]:
  * - data: primeira ocorrência de `dd/MM/yyyy` válida; se não houver data mas houver horário válido,
@@ -53,12 +62,22 @@ internal suspend fun recognizeAndSave(
     isNightHabit: Boolean = false
 ): String {
     val text = withContext(Dispatchers.IO) {
-        val image = InputImage.fromFilePath(context, Uri.fromFile(file))
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val tessBaseDir = ensureTessData(context)
+        val bitmapOptions = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bitmap = BitmapFactory.decodeFile(file.absolutePath, bitmapOptions)
+            ?: return@withContext ""
+        val tess = TessBaseAPI()
         try {
-            recognizer.process(image).await().text
+            if (!tess.init(tessBaseDir.absolutePath, "por")) {
+                return@withContext ""
+            }
+            tess.setImage(bitmap)
+            tess.utF8Text.orEmpty()
         } finally {
-            recognizer.close()
+            tess.recycle()
+            bitmap.recycle()
         }
     }
     val resolved = WorkStatsCalculator.resolveOcrReceipt(

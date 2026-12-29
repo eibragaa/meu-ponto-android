@@ -125,6 +125,16 @@ O workflow [`.github/workflows/android-release.yml`](.github/workflows/android-r
 - **Sincronização com Drive:** não implementada no momento. Requer OAuth (Google Cloud), SHA-1/SHA-256 do certificado e credenciais fora do repositório.
 - **Transparência:** veja a [Política de Privacidade](docs/privacy-policy.md) e o [Checklist de Prontidão para Play Store](docs/google-play-readiness.md).
 
+## ❤️ Apoie o projeto
+
+O **Meu Ponto** é gratuito, livre (licença **GPL-3.0**) e sem anúncios. Se o aplicativo ajuda no seu dia a dia, você pode apoiar a manutenção com qualquer valor via Pix (chave aleatória):
+
+<img src="docs/assets/pix-qrcode.png" width="180" alt="QR Code Pix para apoiar o Meu Ponto" />
+
+```text
+772543f5-92aa-4471-b1d7-b24544ed1b99
+```
+
 ## 📚 Documentação
 
 | Documento | Descrição |

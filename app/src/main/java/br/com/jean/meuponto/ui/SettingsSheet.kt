@@ -1,5 +1,8 @@
 package br.com.jean.meuponto.ui
 
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,11 +23,13 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,20 +37,46 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import br.com.jean.meuponto.domain.PayrollSettings
 import br.com.jean.meuponto.domain.ReminderSettings
 import br.com.jean.meuponto.domain.formatMinutes
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 private val settingsDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM")
+
+private const val PIX_DONATION_KEY = "772543f5-92aa-4471-b1d7-b24544ed1b99"
+private const val PIX_DONATION_PAYLOAD =
+    "00020126580014br.gov.bcb.pix0136772543f5-92aa-4471-b1d7-b24544ed1b995204000053039865802BR5910Jean Braga6006Brasil62120508MEUPONTO630404F3"
+
+private fun generateQrBitmap(content: String, sizePx: Int = 512): Bitmap {
+    val matrix = MultiFormatWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    for (x in 0 until sizePx) {
+        for (y in 0 until sizePx) {
+            bitmap.setPixel(x, y, if (matrix[x, y]) AndroidColor.BLACK else AndroidColor.WHITE)
+        }
+    }
+    return bitmap
+}
 
 internal fun formatPayrollSummary(
     settings: PayrollSettings,
@@ -86,6 +117,8 @@ fun SettingsSheet(
     onRequestDeleteAllData: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    var showDonateDialog by remember { mutableStateOf(false) }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.background
@@ -166,6 +199,13 @@ fun SettingsSheet(
             )
 
             SettingsActionRow(
+                icon = Icons.Outlined.FavoriteBorder,
+                title = "Apoiar o projeto",
+                subtitle = "Contribua via Pix para manter o app livre e sem anúncios",
+                onClick = { showDonateDialog = true }
+            )
+
+            SettingsActionRow(
                 icon = Icons.Outlined.DeleteOutline,
                 title = "Apagar todos os dados",
                 subtitle = "Remove comprovantes, fotos e ajustes deste aparelho",
@@ -174,6 +214,85 @@ fun SettingsSheet(
             )
         }
     }
+
+    if (showDonateDialog) {
+        DonatePixDialog(onDismiss = { showDonateDialog = false })
+    }
+}
+
+@Composable
+private fun DonatePixDialog(onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    val qrBitmap = remember { generateQrBitmap(PIX_DONATION_PAYLOAD) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.FavoriteBorder,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = { Text("Apoiar o Meu Ponto") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "O Meu Ponto é gratuito, de código aberto (GPL-3.0) e sem anúncios. Se ele te ajuda no dia a dia, você pode apoiar via Pix:",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Image(
+                        bitmap = qrBitmap.asImageBitmap(),
+                        contentDescription = "QR Code Pix para apoiar o Meu Ponto",
+                        modifier = Modifier
+                            .size(180.dp)
+                            .padding(8.dp)
+                    )
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = PIX_DONATION_KEY,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+                if (copied) {
+                    Text(
+                        text = "Chave Pix copiada.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(PIX_DONATION_KEY))
+                    copied = true
+                }
+            ) {
+                Text("Copiar chave Pix")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Fechar")
+            }
+        }
+    )
 }
 
 @Composable

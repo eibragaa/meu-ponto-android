@@ -1,0 +1,11 @@
+O Meu Ponto é um arquivo pessoal gratuito, livre e 100% off-line para registrar seus horários, guardar comprovantes de ponto e acompanhar suas horas trabalhadas sem depender de assinaturas ou serviços na nuvem.
+
+Recursos principais:
+• Captura rápida pela câmera ou galeria, com armazenamento local privado.
+• OCR off-line com Tesseract para preencher data e horários automaticamente.
+• Cálculo automático de jornada, intervalos, turnos noturnos e saldo de horas.
+• Organização por mês, semana e dia, com busca, filtros e histórico.
+• Exportação em PDF, CSV e backup em arquivo ZIP com senha opcional.
+• Sem conta, sem anúncios, sem rastreamento e sem envio de dados para servidores.
+
+Aviso: este aplicativo é uma ferramenta pessoal de organização e não substitui o sistema oficial de registro de ponto do empregador.
