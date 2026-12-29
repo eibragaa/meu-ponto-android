@@ -33,8 +33,8 @@ android {
         applicationId = "br.com.jean.meuponto$localTestSuffix"
         minSdk = 26
         targetSdk = 36
-        versionCode = versionCodeOverride ?: 21
-        versionName = versionNameOverride ?: "0.9.0"
+        versionCode = versionCodeOverride ?: 22
+        versionName = versionNameOverride ?: "0.10.0"
     }
     buildFeatures { compose = true; buildConfig = true }
     dependenciesInfo {

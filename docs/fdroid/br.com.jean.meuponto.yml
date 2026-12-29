@@ -15,14 +15,14 @@ RepoType: git
 Repo: https://github.com/eibragaa/meu-ponto-android.git
 
 Builds:
-  - versionName: 0.9.0
-    versionCode: 21
-    commit: v0.9.0
+  - versionName: 0.10.0
+    versionCode: 22
+    commit: v0.10.0
     subdir: app
     gradle:
       - play
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 0.9.0
-CurrentVersionCode: 21
+CurrentVersion: 0.10.0
+CurrentVersionCode: 22
